@@ -1,0 +1,1972 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>html,body{margin:0}[hidden]{display:none!important}</style>
+<title>The Midnight Line</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=Fredoka:wght@600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: full-bleed WebGL night globe; a quiet title top-left, one instrument bar along the bottom. Single dark look by choice. */
+:root {
+  --night: #0d1236;
+  --ink: #eef1f8;
+  --muted: #8f9ab4;
+  --glass: rgba(18, 22, 60, 0.74);
+  --line: rgba(170, 190, 230, 0.16);
+  --candle: #ffc46b;
+  --holly: #d9423a;
+  --display: "IM Fell English", "Iowan Old Style", Georgia, serif;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body { background: var(--night); color: var(--ink); font-family: var(--body); overflow: hidden; }
+#scene { position: fixed; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.title {
+  position: fixed; z-index: 2; pointer-events: none;
+  top: calc(env(safe-area-inset-top, 0px) + 20px);
+  left: max(20px, env(safe-area-inset-left, 0px));
+  right: max(20px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 6px; max-width: 30rem;
+}
+.title .eyebrow { font: 500 11px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--candle); }
+.title h1 { margin: 0; font: 400 clamp(36px, 6vw, 64px)/0.95 var(--display); letter-spacing: -0.01em; text-wrap: balance; }
+.title h1 em { color: var(--candle); }
+.title p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; max-width: 26rem; }
+
+.bar {
+  position: fixed; z-index: 3;
+  left: max(12px, env(safe-area-inset-left, 0px));
+  right: max(12px, env(safe-area-inset-right, 0px));
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+  display: flex; flex-wrap: wrap; align-items: stretch; gap: 1px;
+  background: var(--line); border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+}
+.cell { background: var(--glass); padding: 10px 14px; display: grid; gap: 4px; align-content: center; min-width: 0; }
+.label { font: 500 10px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.value { font: 500 15px/1.2 var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.value.big { font-size: 20px; }
+.value .dim { color: var(--muted); }
+.clock { flex: 1 1 200px; }
+.passing { flex: 2 1 220px; }
+.passing .value { font-family: var(--display); font-size: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.controls { flex: 0 0 auto; display: flex; gap: 6px; align-items: center; }
+.search { flex: 1 1 240px; }
+.search form { display: flex; gap: 6px; }
+
+button, input {
+  font: 500 13px/1 var(--body); color: var(--ink);
+  background: rgba(255,255,255,0.06); border: 1px solid var(--line); border-radius: 8px;
+  padding: 9px 11px; min-height: 36px;
+}
+button { cursor: pointer; white-space: nowrap; }
+button:hover { background: rgba(255,255,255,0.12); }
+button[aria-pressed="true"] { background: var(--candle); color: #1c1205; border-color: var(--candle); }
+button.go { background: var(--holly); border-color: var(--holly); }
+button.go:hover { filter: brightness(1.1); }
+input { flex: 1 1 0; width: 0; min-width: 0; }
+.search form > button { flex: none; }
+.skip { margin-left: 4px; padding: 3px 8px; min-height: 0; font-size: 11px; border-radius: 6px; color: var(--candle); border-color: rgba(255,196,107,0.4); background: transparent; }
+input::placeholder { color: var(--muted); }
+:focus-visible { outline: 2px solid var(--candle); outline-offset: 2px; }
+
+.result { font-size: 12px; color: var(--muted); line-height: 1.4; min-height: 1.4em; }
+.result b { color: var(--candle); font-weight: 600; }
+
+.tags { position: fixed; inset: 0; pointer-events: none; z-index: 1; overflow: hidden; }
+.bubble { position: absolute; left: 0; top: 0; pointer-events: none; opacity: 0; will-change: transform, opacity; }
+.bubble span { position: absolute; left: -10px; bottom: 12px; display: block; white-space: nowrap; padding: 6px 11px 7px;
+  font: 600 15px/1.1 "Fredoka", "Hiragino Maru Gothic ProN", "Apple SD Gothic Neo", system-ui, sans-serif; color: #1d1530;
+  background: #fffaf0; border: 2.5px solid #1d1530; border-radius: 14px; box-shadow: 0 3px 0 #1d1530;
+  transform-origin: 10px 100%; transform: scale(var(--s, 1)); }
+.bubble span::after { content: ""; position: absolute; left: 8px; bottom: -11px; width: 12px; height: 12px; background: #fffaf0;
+  border-right: 2.5px solid #1d1530; border-bottom: 2.5px solid #1d1530; transform: skewX(-25deg) rotate(45deg); transform-origin: 0 0; }
+@media (max-width: 700px) { .bubble span { font-size: 13px; padding: 5px 9px 6px; } }
+.tag {
+  position: absolute; left: 0; top: 0; width: 0; height: 0;
+  opacity: 0; transition: opacity .4s; --o: 1;
+}
+.tag.show { opacity: var(--o); }
+/* leader line from the town up to its name */
+.tag::before {
+  content: ""; position: absolute; left: 0; bottom: 0; width: 1px; height: 26px;
+  background: linear-gradient(to top, rgba(238,241,248,0), rgba(238,241,248,0.55));
+}
+.tag::after {
+  content: ""; position: absolute; left: -2.5px; top: -2.5px; width: 5px; height: 5px; border-radius: 50%;
+  border: 1px solid rgba(238,241,248,0.6);
+}
+.tag .name, .tag .when { position: absolute; left: 6px; white-space: nowrap; text-shadow: 0 1px 8px rgba(3,6,14,0.9), 0 0 2px rgba(3,6,14,0.9); }
+.tag .name { bottom: 44px; left: -2px; font: 400 19px/1 var(--display); color: var(--ink); }
+.tag .when { bottom: 30px; left: -1px; font: 500 9.5px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.tag.done .name { color: var(--candle); }
+.tag.done .when { color: rgba(255,196,107,0.75); }
+.tag.done::before { background: linear-gradient(to top, rgba(255,196,107,0), rgba(255,196,107,0.8)); }
+.tag.done::after { border-color: var(--candle); background: rgba(255,196,107,0.35); }
+.tag.focus .name { font-size: 24px; }
+/* close views: the name sits on the ground under its village, like lettering on a storybook map */
+.tags.ground .tag::before, .tags.ground .tag::after { display: none; }
+.tags.ground .tag .name, .tags.ground .tag .when { left: 0; bottom: auto; transform: translateX(-50%); text-align: center; }
+.tags.ground .tag .name { top: 18px; font-size: 24px; letter-spacing: .01em; }
+.tags.ground .tag .when { top: 46px; font: italic 400 15px/1 var(--display); letter-spacing: 0; text-transform: none; }
+.tags.ground .tag.done .when { color: var(--candle); }
+
+.loading { position: fixed; inset: 0; display: grid; place-items: center; z-index: 4; background: var(--night); font: 500 12px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); transition: opacity .8s; }
+.loading.gone { opacity: 0; pointer-events: none; }
+
+@media (max-width: 640px) {
+  .title { gap: 4px; top: calc(env(safe-area-inset-top, 0px) + 14px); left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); }
+  .title .eyebrow { font-size: 9.5px; letter-spacing: .12em; }
+  .title h1 { font-size: 34px; }
+  .title p { display: none; }
+  .bar { left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); border-radius: 12px; }
+  .cell { padding: 8px 12px; gap: 3px; }
+  .clock, .passing { flex: 1 1 40%; }
+  .value { font-size: 12px; }
+  .value.big { font-size: 15px; }
+  .passing .value { font-size: 18px; }
+  #lon { display: none; }
+  .controls { flex: 1 1 100%; justify-content: space-between; gap: 6px; }
+  .search { flex: 1 1 100%; }
+  .result { display: none; font-size: 12px; }
+  .result.set { display: block; }
+  button, input { font-size: 16px; padding: 8px 10px; min-height: 38px; }  /* 16px stops iOS zooming into the field */
+  .views button { padding: 8px 11px; font-size: 14px; }
+  #play, #speed { font-size: 14px; }
+  .go { font-size: 14px !important; }
+  .long { display: none; }
+  .views .short { display: inline; }
+}
+</style>
+
+<style>
+.views { display: flex; gap: 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.views button { border: 0; border-radius: 0; background: transparent; }
+.views button + button { border-left: 1px solid var(--line); }
+.views button[aria-pressed="true"] { background: var(--candle); color: #1c1205; }
+.hint { position: fixed; z-index: 2; pointer-events: none; right: max(20px, env(safe-area-inset-right, 0px)); top: calc(env(safe-area-inset-top, 0px) + 24px);
+  font: 500 10px/1.4 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); text-align: right; transition: opacity .6s; }
+.hint.gone { opacity: 0; }
+.short { display: none; }
+@media (max-width: 640px) { .hint { display: none; } }
+</style>
+
+<canvas id="scene" aria-label="Santa's sleigh and reindeer flying above the night side of a 3D Earth, following the line of midnight"></canvas>
+<div class="tags" id="tags"></div>
+
+<h1 class="sr-only">The Midnight Line: Santa's sleigh rides the line of midnight around the world on Christmas Eve</h1>
+<div class="hint" id="hint">Drag to circle the sleigh<br>Scroll or pinch to zoom</div>
+
+<section class="bar" aria-label="Flight controls">
+  <div class="cell clock">
+    <span class="label">Time (UTC)</span>
+    <span class="value big" id="clock">Dec 24 · 11:30</span>
+    <span class="value" id="lon"><span class="dim">midnight at</span> 172.5°E</span>
+  </div>
+  <div class="cell passing">
+    <span class="label">Next stop</span>
+    <span class="value" id="next">Auckland</span>
+    <span class="value" id="count"></span>
+  </div>
+  <div class="cell controls" role="group" aria-label="Playback and view">
+    <button id="play" type="button" aria-label="Pause">❚❚</button>
+    <button id="speed" type="button" title="Change speed">4×</button>
+    <div class="views" role="group" aria-label="Camera">
+      <button id="viewSide" type="button" aria-pressed="true">Side</button>
+      <button id="viewChase" type="button" aria-pressed="false">Behind</button>
+      <button id="viewGlobe" type="button" aria-pressed="false"><span class="long">Whole world</span><span class="short">World</span></button>
+    </div>
+  </div>
+  <div class="cell search">
+    <span class="label">Your town</span>
+    <form id="find" autocomplete="off">
+      <input id="town" list="towns" placeholder="e.g. Chicago" aria-label="Town name">
+      <datalist id="towns"></datalist>
+      <button class="go" type="submit">Add</button>
+    </form>
+    <span class="result" id="result">Add your town to see when Santa gets there.</span>
+  </div>
+</section>
+
+<div class="loading" id="loading">Loading the night sky…</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/shaders/GammaCorrectionShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/Pass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/MaskPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script>
+(() => {
+// ---------- Real places (approximate city-centre coordinates) ----------
+const CITIES = [
+  ["Auckland",-36.85,174.76],["Wellington",-41.29,174.78],["Suva",-18.14,178.44],["Sydney",-33.87,151.21],["Melbourne",-37.81,144.96],
+  ["Brisbane",-27.47,153.03],["Perth",-31.95,115.86],["Adelaide",-34.93,138.6],["Tokyo",35.68,139.69],["Seoul",37.57,126.98],
+  ["Osaka",34.69,135.5],["Manila",14.6,120.98],["Shanghai",31.23,121.47],["Hong Kong",22.32,114.17],["Taipei",25.03,121.57],
+  ["Beijing",39.9,116.4],["Singapore",1.35,103.82],["Jakarta",-6.21,106.85],["Bangkok",13.76,100.5],["Hanoi",21.03,105.85],
+  ["Kuala Lumpur",3.14,101.69],["Dhaka",23.81,90.41],["Kolkata",22.57,88.36],["Kathmandu",27.72,85.32],["Mumbai",19.08,72.88],
+  ["Delhi",28.61,77.21],["Bengaluru",12.97,77.59],["Colombo",6.93,79.86],["Karachi",24.86,67.0],["Dubai",25.2,55.27],
+  ["Tehran",35.69,51.39],["Moscow",55.76,37.62],["Nairobi",-1.29,36.82],["Istanbul",41.01,28.98],["Cairo",30.04,31.24],
+  ["Athens",37.98,23.73],["Johannesburg",-26.2,28.05],["Cape Town",-33.92,18.42],["Helsinki",60.17,24.94],["Warsaw",52.23,21.01],
+  ["Stockholm",59.33,18.07],["Vienna",48.21,16.37],["Rome",41.9,12.5],["Berlin",52.52,13.4],["Copenhagen",55.68,12.57],
+  ["Oslo",59.91,10.75],["Lagos",6.52,3.38],["Paris",48.86,2.35],["Amsterdam",52.37,4.9],["Barcelona",41.39,2.17],
+  ["London",51.51,-0.13],["Madrid",40.42,-3.7],["Edinburgh",55.95,-3.19],["Dublin",53.35,-6.26],["Lisbon",38.72,-9.14],
+  ["Reykjavík",64.15,-21.94],["Dakar",14.72,-17.47],["Rio de Janeiro",-22.91,-43.17],["São Paulo",-23.55,-46.63],["Buenos Aires",-34.6,-58.38],
+  ["Halifax",44.65,-63.58],["Santiago",-33.45,-70.67],["Boston",42.36,-71.06],["New York",40.71,-74.01],["Montreal",45.5,-73.57],
+  ["Bogotá",4.71,-74.07],["Lima",-12.05,-77.04],["Toronto",43.65,-79.38],["Washington, D.C.",38.91,-77.04],["Atlanta",33.75,-84.39],
+  ["Havana",23.11,-82.37],["Miami",25.76,-80.19],["Chicago",41.88,-87.63],["Houston",29.76,-95.37],["Mexico City",19.43,-99.13],
+  ["Minneapolis",44.98,-93.27],["Dallas",32.78,-96.8],["Denver",39.74,-104.99],["Phoenix",33.45,-112.07],["Calgary",51.05,-114.07],
+  ["Salt Lake City",40.76,-111.89],["Los Angeles",34.05,-118.24],["San Francisco",37.77,-122.42],["Seattle",47.61,-122.33],["Vancouver",49.28,-123.12],
+  ["Anchorage",61.22,-149.9],["Honolulu",21.31,-157.86],["Apia",-13.83,-171.77]
+];
+
+// Christmas midnight (local solar time) at longitude L happens at hour 24 - L/15, counted from Dec 24 00:00 UTC.
+const midHour = lon => 24 - lon / 15;
+const cities = CITIES.map(([name, lat, lon]) => ({ name, lat, lon, h: midHour(lon) }));
+cities.sort((a, b) => a.h - b.h);
+
+const H_START = 11.85, H_END = 36.6;
+let h = H_START, playing = true;
+// look of the world: wooden toys (default); ?style=story|ginger|paper|print shows the other looks
+const LOOK = (() => { try { return new URLSearchParams(location.search).get("style") || "wood"; } catch (e) { return "wood"; } })();
+const LOOK_ID = { story: 0, wood: 1, ginger: 2, paper: 3, print: 4 }[LOOK] || 0;
+const SPEEDS = [0.012, 0.05, 0.2];        // simulated hours per real second
+const SPEED_LABELS = ["1×", "4×", "16×"];
+let speedIdx = 1;            // 4x by default
+// linger over each town, cruise across empty sea
+function paceAt(hh) {
+  let gap = 9;
+  for (const c of cities) { const d = Math.abs(c.h - hh); if (d < gap) gap = d; }
+  return gap < 0.12 ? 0.45 + 0.55 * THREE.MathUtils.smoothstep(gap, 0.015, 0.12) : 1 + 2 * THREE.MathUtils.smoothstep(gap, 0.25, 0.6);
+}
+// real seconds of watching (at 1x) from the start of the trip to each moment of it
+const ETA_STEP = 0.002, etaTable = [0];
+for (let x = H_START; x < H_END; x += ETA_STEP) etaTable.push(etaTable[etaTable.length - 1] + ETA_STEP / (SPEEDS[0] * paceAt(x + ETA_STEP / 2)));
+const watchAt = hh => { const i = (hh - H_START) / ETA_STEP, k = Math.max(0, Math.min(etaTable.length - 2, Math.floor(i))); return etaTable[k] + (etaTable[k + 1] - etaTable[k]) * Math.min(1, Math.max(0, i - k)); };
+const TRIP_SECONDS = watchAt(H_END);
+// seconds of watching from now until Santa reaches hour hh (wrapping round to the next trip if it's passed)
+function secondsUntil(hh) {
+  let s = watchAt(hh) - watchAt(h);
+  if (s < 0) s += TRIP_SECONDS;
+  return s * SPEEDS[0] / SPEEDS[speedIdx];
+}
+const fmtWait = s => s < 50 ? `${Math.max(1, Math.round(s / 10) * 10)} sec` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} hr ${Math.round((s % 3600) / 60)} min`;
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// ---------- Renderer, two scenes, bloom ----------
+const canvas = document.getElementById("scene");
+// Phones get a lighter setup: smaller textures, lower pixel ratio, less multisampling
+const phone = matchMedia("(pointer: coarse)").matches || Math.min(innerWidth, innerHeight) < 700;
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: phone ? "default" : "high-performance" });
+} catch (err) {
+  document.getElementById("loading").textContent = "This device can't show 3D graphics";
+  return;
+}
+renderer.setPixelRatio(Math.min(devicePixelRatio, phone ? 1.5 : 2));
+canvas.addEventListener("webglcontextlost", e => {
+  e.preventDefault();
+  const l = document.getElementById("loading");
+  l.textContent = "The graphics reset. Reload the page to carry on."; l.classList.remove("gone");
+});
+renderer.outputEncoding = THREE.LinearEncoding;
+const world = new THREE.Scene();          // Earth, sky, towns: everything at globe scale
+world.background = new THREE.Color(0.0035, 0.004, 0.018);   // linear: a deep winter-night indigo after gamma
+const team = new THREE.Scene();           // the sleigh and reindeer, drawn on top with a fine depth range
+const camera = new THREE.PerspectiveCamera(42, 1, 0.002, 400);
+const teamCam = new THREE.PerspectiveCamera(42, 1, 0.00002, 2);
+camera.position.set(0, 0.6, 3.2);
+const controls = new THREE.OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.enablePan = false;
+controls.minDistance = 1.3; controls.maxDistance = 6; controls.enabled = false;
+
+// Half-float buffers keep the night sky smooth, but only where the GPU can render to them
+const gl = renderer.getContext(), webgl2 = renderer.capabilities.isWebGL2;
+const halfOK = webgl2 ? !!(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"))
+                      : !!gl.getExtension("EXT_color_buffer_half_float");
+const rtOpts = { type: halfOK ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: webgl2 ? (phone ? 2 : 4) : 0 };
+const composer = new THREE.EffectComposer(renderer, new THREE.WebGLRenderTarget(16, 16, rtOpts));
+composer.addPass(new THREE.RenderPass(world, camera));
+const teamPass = new THREE.RenderPass(team, teamCam);
+teamPass.clear = false; teamPass.clearDepth = true;
+composer.addPass(teamPass);
+// no bloom: the illustrated look reads crisper without it, and phones run lighter
+composer.addPass(new THREE.ShaderPass(THREE.GammaCorrectionShader));
+// colour grade: the toy paints and cel water read better a little muted, like a printed picture book at night
+composer.addPass(new THREE.ShaderPass({
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main(){ vec3 c = texture2D(tDiffuse, vUv).rgb; float l = dot(c, vec3(0.299, 0.587, 0.114));
+      c = mix(vec3(l), c, 0.72);                       // less saturated
+      c = mix(c, c * vec3(0.94, 0.97, 1.06), 0.6);     // a touch cooler
+      c = (c - 0.5) * 0.95 + 0.49;                     // slightly softer contrast
+      gl_FragColor = vec4(c, 1.0); }`
+}));
+if (LOOK === "paper" || LOOK === "print") {
+  composer.addPass(new THREE.ShaderPass({
+    uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2(innerWidth, innerHeight) }, look: { value: LOOK_ID } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 res; uniform float look; varying vec2 vUv;
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      float lum(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
+      float L(vec2 o){ return lum(texture2D(tDiffuse, vUv + o / res).rgb); }
+      float edgeAt(vec2 o){
+        float gx = L(o + vec2(1, 0)) - L(o - vec2(1, 0)) + 0.5 * (L(o + vec2(1, 1)) - L(o - vec2(1, 1)) + L(o + vec2(1, -1)) - L(o - vec2(1, -1)));
+        float gy = L(o + vec2(0, 1)) - L(o - vec2(0, 1)) + 0.5 * (L(o + vec2(1, 1)) - L(o + vec2(1, -1)) + L(o + vec2(-1, 1)) - L(o + vec2(-1, -1)));
+        return length(vec2(gx, gy)); }
+      void main(){
+        vec2 px = vUv * res;
+        vec3 c = texture2D(tDiffuse, vUv).rgb;
+        float grain = hash(floor(px)) - 0.5;
+        if (look < 3.5) {
+          // papercut: flatten into a few card tones, cream cut edges, a soft shadow under each layer
+          vec3 q = floor(c * 5.0 + 0.5) / 5.0;
+          c = mix(c, q, 0.55);
+          float e = smoothstep(0.08, 0.2, edgeAt(vec2(0.0)));
+          float sh = smoothstep(0.08, 0.25, edgeAt(vec2(-3.0, 4.0)));
+          c *= 1.0 - sh * 0.28 * (1.0 - e);
+          c = mix(c, vec3(0.96, 0.93, 0.86), e * 0.75);
+          float fib = hash(floor(px / 2.0)) * 0.6 + hash(floor(px / 7.0)) * 0.4;
+          c *= 0.95 + 0.1 * fib;
+        } else {
+          // vintage card: three inks on cream paper, a halftone for the mid tones, the red slightly off-register
+          vec3 cr = texture2D(tDiffuse, vUv + vec2(2.0, -1.5) / res).rgb;
+          float l = lum(c);
+          float redness = smoothstep(0.12, 0.25, cr.r - max(cr.g, cr.b) * 2.2) * smoothstep(0.25, 0.4, cr.r);
+          float warm = smoothstep(0.1, 0.25, c.r - c.b) * smoothstep(0.35, 0.6, l);
+          vec2 cell = mod(px, 5.0) - 2.5; float dotR = length(cell) / 2.6;
+          vec3 paper = vec3(0.95, 0.9, 0.79), navy = vec3(0.09, 0.11, 0.24), blue = vec3(0.23, 0.33, 0.5), red = vec3(0.78, 0.17, 0.13), gold = vec3(0.93, 0.68, 0.28);
+          float t1 = smoothstep(0.16, 0.19, l + grain * 0.03), t2 = smoothstep(0.5, 0.53, l + (0.5 - dotR) * 0.12 + grain * 0.03);
+          vec3 base = mix(navy, mix(blue, paper, t2), t1);
+          base = mix(base, gold, warm * 0.9);
+          base = mix(base, red, redness);
+          c = base * (0.96 + 0.08 * grain);
+          float e = smoothstep(0.1, 0.25, edgeAt(vec2(0.0)));
+          c = mix(c, navy * 0.7, e * 0.6);
+        }
+        gl_FragColor = vec4(c, 1.0);
+      }`
+  }));
+}
+
+function resize() {
+  const w = innerWidth, hh = innerHeight;
+  renderer.setSize(w, hh, false);
+  composer.setSize(w, hh);
+  camera.aspect = teamCam.aspect = w / hh;
+  camera.fov = teamCam.fov = w < 700 ? 55 : 42;
+  camera.updateProjectionMatrix(); teamCam.updateProjectionMatrix();
+}
+addEventListener("resize", resize); resize();
+
+const toVec = (lat, lon, r = 1) => {
+  const la = THREE.MathUtils.degToRad(lat), lo = THREE.MathUtils.degToRad(lon);
+  return new THREE.Vector3(r * Math.cos(la) * Math.cos(lo), r * Math.sin(la), -r * Math.cos(la) * Math.sin(lo));
+};
+const wrapLon = l => ((l + 540) % 360) - 180;
+
+// ---------- Loading ----------
+const manager = new THREE.LoadingManager();
+const ready = () => document.getElementById("loading").classList.add("gone");
+manager.onLoad = ready;
+manager.onError = url => console.warn("Could not load", url);
+setTimeout(ready, 20000);   // never leave the page stuck behind the loading screen
+const loader = new THREE.TextureLoader(manager);
+const big = !phone && renderer.capabilities.maxTextureSize >= 8192;
+const tex = (url, srgb = true) => {
+  const t = loader.load(url);
+  if (srgb) t.encoding = THREE.sRGBEncoding;
+  t.anisotropy = Math.min(phone ? 4 : 8, renderer.capabilities.getMaxAnisotropy());
+  return t;
+};
+const storyTex = tex(phone ? "story-2k.jpg" : "story-4k.jpg");
+const nightTex = tex("night-4k.jpg", false);   // only used as a mask for where towns glow
+const cloudTex = tex(phone ? "clouds-2k.jpg" : "clouds.jpg", false);
+const moonTex = tex("moon.jpg");
+const landTex = tex("land-2k.png", false);    // 1 on land, 0 at sea
+
+// ---------- Sky: storybook stars, each twinkling on its own beat ----------
+const starMat = new THREE.ShaderMaterial({
+  uniforms: { time: { value: 0 }, dpr: { value: renderer.getPixelRatio() } },
+  vertexShader: `attribute float size; attribute float rate; attribute float phase; attribute float tint; uniform float time; uniform float dpr;
+    varying vec3 vC; varying float vS;
+    void main(){ gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);
+      float w = 0.5 + 0.5 * sin(time * rate + phase * 6.2832);
+      float tw = mix(0.35, 1.0, pow(w, 3.0)) + 0.6 * pow(w, 40.0);          // dim most of the time, a bright glint now and then
+      vC = mix(vec3(0.78, 0.86, 1.0), vec3(1.0, 0.86, 0.6), step(0.72, tint)) * (0.35 + size * 1.1) * tw;
+      vS = size; gl_PointSize = (3.0 + size * 22.0) * (0.8 + 0.3 * tw) * dpr; }`,
+  fragmentShader: `varying vec3 vC; varying float vS; void main(){ vec2 q = gl_PointCoord - 0.5; float d = length(q);
+      float core = smoothstep(0.11, 0.0, d);
+      float halo = pow(max(0.0, 1.0 - d * 2.0), 4.0) * 0.35;
+      // four tapered rays: the hand-drawn sparkle
+      float rx = max(0.0, 1.0 - abs(q.y) * 16.0 / (1.0 - abs(q.x) * 1.9)) * step(abs(q.x), 0.5);
+      float ry = max(0.0, 1.0 - abs(q.x) * 16.0 / (1.0 - abs(q.y) * 1.9)) * step(abs(q.y), 0.5);
+      float rays = max(rx, ry) * smoothstep(0.5, 0.1, d) * smoothstep(0.15, 0.4, vS);
+      gl_FragColor = vec4(vC * (core + halo + rays), 1.0); }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+});
+{
+  const n = phone ? 520 : 900, pos = new Float32Array(n * 3), size = new Float32Array(n), rate = new Float32Array(n), phase = new Float32Array(n), tint = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const v = new THREE.Vector3().randomDirection().multiplyScalar(150);
+    pos.set([v.x, v.y, v.z], i * 3);
+    size[i] = Math.pow(Math.random(), 3.2);
+    rate[i] = 0.5 + Math.random() * 1.8; phase[i] = Math.random(); tint[i] = Math.random();
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  for (const [k, a] of Object.entries({ size, rate, phase, tint })) g.setAttribute(k, new THREE.BufferAttribute(a, 1));
+  world.add(new THREE.Points(g, starMat));
+}
+
+// ---------- Earth ----------
+const sunDir = new THREE.Vector3(1, 0, 0), moonDir = new THREE.Vector3(-1, 0, 0);
+const earthMat = new THREE.ShaderMaterial({
+  uniforms: {
+    storyMap: { value: storyTex }, nightMap: { value: nightTex }, cloudMap: { value: cloudTex }, landMap: { value: landTex },
+    sunDir: { value: sunDir }, moonDir: { value: moonDir }, camPos: { value: camera.position }, cloudShift: { value: 0 }, time: { value: 0 },
+    midLon: { value: 0 }, pathAmt: { value: 1 }
+  },
+  vertexShader: `
+    varying vec2 vUv; varying vec3 vN; varying vec3 vP;
+    void main(){ vUv = uv; vN = normalize(normal); vP = position;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+  fragmentShader: `
+    uniform sampler2D storyMap, nightMap, cloudMap, landMap;
+    uniform vec3 sunDir, moonDir, camPos; uniform float cloudShift, time, midLon, pathAmt;
+    varying vec2 vUv; varying vec3 vN; varying vec3 vP;
+    float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+    float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + 1.0), f.x), f.y); }
+    // the point's position on the face of a cube around the globe: near-square cells everywhere
+    vec2 faceUV(vec3 p){ vec3 a = abs(p);
+      if (a.x >= a.y && a.x >= a.z) return p.yz / a.x;
+      if (a.y >= a.z) return p.xz / a.y;
+      return p.xy / a.z; }
+    void main(){
+      vec3 N = normalize(vN);
+      vec3 V = normalize(camPos - vP);
+      vec3 map = texture2D(storyMap, vUv).rgb;
+
+      // ---- close-up storybook detail, fading in as the camera nears the ground ----
+      float camD = length(camPos - vP);
+      float near = 1.0 - smoothstep(0.07, 0.2, camD);
+      float shadowAmt = 0.0;
+      if (near > 0.001) {
+        // wobble the lookup so the painted coast reads hand-drawn instead of stepped pixels
+        vec2 wq = faceUV(N) * 320.0;
+        vec2 wob = vec2(vnoise(wq) + 0.5 * vnoise(wq * 2.7), vnoise(wq + 17.3) + 0.5 * vnoise(wq * 2.7 + 5.1)) / 1.5 - 0.5;
+        vec2 uv2 = vUv + wob * vec2(0.0006, 0.0012) * near;
+        float landRaw = texture2D(landMap, uv2).r;
+        // decide land or sea from the smooth mask, not the stepped painted edge:
+        // sample the painting a little inland and a little out to sea, then cut between them
+        vec2 e = vec2(1.0 / 2048.0, 1.0 / 1024.0);
+        vec2 grad = vec2(texture2D(landMap, uv2 + vec2(e.x, 0.0)).r - texture2D(landMap, uv2 - vec2(e.x, 0.0)).r,
+                         texture2D(landMap, uv2 + vec2(0.0, e.y)).r - texture2D(landMap, uv2 - vec2(0.0, e.y)).r);
+        vec2 gdir = length(grad) > 1e-4 ? normalize(grad) : vec2(0.0);
+        vec3 landC = texture2D(storyMap, uv2 + gdir * e * 2.5).rgb;
+        vec3 seaC = texture2D(storyMap, uv2 - gdir * e * 2.5).rgb;
+        float cutAA = fwidth(landRaw) * 0.8 + 1e-4;
+        float landSharp = smoothstep(0.5 - cutAA, 0.5 + cutAA, landRaw);
+        map = length(grad) > 1e-4 ? mix(seaC, landC, landSharp) : texture2D(storyMap, uv2).rgb;
+        float landM = smoothstep(0.35, 0.65, landRaw);
+        float lm = dot(map, vec3(0.333));
+        float snowy = smoothstep(0.55, 0.7, lm);
+        float green = smoothstep(0.0, 0.08, map.g - map.r);
+        // soft drifts: big gentle light and shade patches on the snow
+        float drift = vnoise(wq * 0.6 + 3.0) * 0.6 + vnoise(wq * 1.7) * 0.4;
+        map *= 1.0 + (drift - 0.5) * 0.22 * landM * near;
+        // pine woods: top-down spiky crowns, in clumps rather than a uniform sprinkle
+        vec2 g = faceUV(N) * 1400.0;
+        vec2 id = floor(g), f = fract(g) - 0.5;
+        float aa = max(fwidth(g.x), fwidth(g.y)) * 1.2;
+        float h1 = hash21(id), h2 = hash21(id + 7.1), h3 = hash21(id + 3.7);
+        vec2 q = f - (vec2(h2, h3) - 0.5) * 0.45;
+        float clump = smoothstep(0.45, 0.75, vnoise(g * 0.08 + 11.0));
+        float treeChance = landM * clump * (0.25 + 0.55 * green * (1.0 - snowy) + 0.35 * snowy);
+        float isTree = step(h1, treeChance);
+        float ang = atan(q.y, q.x);
+        float r = (0.2 + 0.12 * hash21(id + 1.3)) * (0.82 + 0.18 * cos(ang * 7.0 + h1 * 20.0));
+        float tree = isTree * (1.0 - smoothstep(r - aa, r + aa, length(q)));
+        float shadow = isTree * (1.0 - smoothstep(r - aa, r + aa * 4.0, length(q - vec2(0.12, -0.1))));
+        float cap = 1.0 - smoothstep(r * 0.5 - aa, r * 0.5 + aa, length(q + vec2(0.06, -0.06)));
+        vec3 treeCol = mix(vec3(0.08, 0.2, 0.2), mix(vec3(0.2, 0.38, 0.32), vec3(0.86, 0.91, 1.0), snowy * 0.85), cap * 0.75);
+        map = mix(map, map * vec3(0.62, 0.66, 0.85), shadow * (1.0 - tree) * 0.5 * near);
+        map = mix(map, treeCol, tree * near);
+        // cel-shaded sea: flat depth bands by distance from the coast, a white foam edge,
+        // foam rings rolling out from the shore, and wobbly wave crests drifting across open water
+        float sea = 1.0 - landSharp;
+        float swell = sin(dot(wq, vec2(0.09, 0.05)) + time * 1.1) * 0.45 + sin(dot(wq, vec2(-0.05, 0.11)) - time * 0.8) * 0.3;
+        float seaD = texture2D(landMap, uv2).g * 40.0 + (vnoise(wq * 0.45 + 2.0 + time * 0.04) - 0.5) * 2.4 + swell;   // pixels out from the coast, swelling
+        float bw = fwidth(seaD) * 0.8 + 1e-3;
+        vec3 shallowW = vec3(0.2, 0.44, 0.6), midW = vec3(0.12, 0.27, 0.52), deepW = vec3(0.07, 0.15, 0.37);
+        vec3 water = mix(shallowW, midW, smoothstep(3.0 - bw, 3.0 + bw, seaD));
+        water = mix(water, deepW, smoothstep(9.0 - bw, 9.0 + bw, seaD));
+        vec3 foamC = vec3(1.15, 1.25, 1.4);
+        // foam hugging the shore, breathing in and out
+        float edgeW = 0.45 + 0.25 * sin(time * 1.3 + wq.x * 0.02 + wq.y * 0.015);
+        float foam = 1.0 - smoothstep(edgeW - bw, edgeW + bw, seaD);
+        // two foam rings rolling out to sea and fading
+        for (int k = 0; k < 2; k++) {
+          float ph = fract(time * 0.07 + float(k) * 0.5);
+          float rp = 1.0 + ph * 3.2, w = 0.13 * (1.0 - ph);
+          float ringL = (1.0 - smoothstep(w - bw, w + bw, abs(seaD - rp))) * step(0.42, vnoise(wq * 0.3 + float(k) * 9.0));
+          foam = max(foam, ringL * (1.0 - ph) * 0.8);
+        }
+        // wave crests: short wobbly lines drifting over open water
+        float crest = 0.0;
+        for (int k = 0; k < 2; k++) {
+          float sc = k == 0 ? 0.22 : 0.4, sp = k == 0 ? 0.05 : 0.08;
+          vec2 wp = wq * sc + vec2(time * sp, time * sp * 0.4) + float(k) * 13.0;
+          wp.y += sin(wp.x * 2.2 + time * 1.4) * 0.1;                       // rolling, curling crests
+          float wn = vnoise(wp) * 0.7 + vnoise(wp * 2.1 - time * 0.03) * 0.3;
+          float crestL = 1.0 - smoothstep(0.0, fwidth(wn) * 1.3 + 1e-4, abs(wn - 0.6));
+          crest = max(crest, crestL * step(0.58, vnoise(wq * 0.09 + vec2(5.0 + float(k) * 7.0, -time * 0.015))) * step(0.52, vnoise(wq * 0.6 + 3.0 + float(k))) * (k == 0 ? 1.0 : 0.7));
+        }
+        crest *= smoothstep(1.6, 3.2, seaD);
+        water = mix(water, foamC * 0.7, crest * 0.6);
+        water = mix(water, foamC, foam);
+        map = mix(map, water, sea * near);
+        // a crisp inked coastline drawn from the smooth land mask
+        float cw = fwidth(landRaw) * 1.6 + 1e-4;
+        float coast = 1.0 - smoothstep(0.0, cw, abs(landRaw - 0.5));
+        map = mix(map, vec3(0.05, 0.06, 0.16), coast * 0.7 * near);
+        map = mix(map, map + vec3(0.14, 0.17, 0.24), (1.0 - smoothstep(cw, cw * 3.0, abs(landRaw - 0.5))) * landM * 0.5 * near);
+      }
+
+      float sd = dot(N, sunDir);
+      // painted light: two soft steps instead of a smooth falloff
+      float lit = smoothstep(-0.04, 0.04, sd) * 0.55 + smoothstep(0.3, 0.38, sd) * 0.45;
+      vec3 day = map * (0.7 + 0.3 * lit);
+      // storybook night: the same map washed in moonlight blue, still readable
+      float md = max(dot(N, moonDir), 0.0);
+      vec3 night = map * vec3(0.4, 0.5, 0.82) * (0.8 + 0.35 * smoothstep(0.2, 0.6, md)) + vec3(0.01, 0.015, 0.05);
+      float dayAmt = smoothstep(-0.05, 0.05, sd);
+      vec3 col = mix(night, day, dayAmt);
+      // cloud shadows, soft
+      float cl = smoothstep(0.42, 0.55, texture2D(cloudMap, vUv + vec2(cloudShift - 0.002, 0.0015)).r);
+      col *= 1.0 - cl * 0.18;
+      // a rosy dusk band where night meets day
+      col += vec3(1.0, 0.45, 0.5) * 0.1 * exp(-pow(sd / 0.06, 2.0));
+      // towns at night: warm lantern specks, twinkling
+      vec3 bm = texture2D(nightMap, vUv).rgb;
+      float lum = dot(bm, vec3(0.299, 0.587, 0.114));
+      float spark = smoothstep(0.4, 0.7, lum) * (1.0 - near);   // villages take over close up
+      float tw = 0.8 + 0.2 * sin(time * 3.0 + vUv.x * 900.0 + vUv.y * 700.0);
+      col += vec3(1.1, 0.62, 0.22) * spark * tw * (1.0 - dayAmt) * (1.0 - cl * 0.5);
+      // seen from afar: shade toward the edge so it reads as a ball, and let the moon glint on the sea
+      float far = 1.0 - near;
+      float facing = max(dot(N, V), 0.0);
+      col *= mix(1.0, 0.55 + 0.45 * pow(facing, 0.6), far);
+      float seaF = 1.0 - smoothstep(0.35, 0.65, texture2D(landMap, vUv).r);
+      vec3 Rm = reflect(-moonDir, N);
+      float glint = pow(max(dot(Rm, V), 0.0), 300.0) * 0.3;
+      col += vec3(0.6, 0.7, 1.0) * glint * seaF * far * (1.0 - dayAmt) * (1.0 - cl * 0.8);
+      // a painted halo of air at the edge
+      float rim = 1.0 - max(dot(N, V), 0.0);
+      vec3 halo = mix(vec3(0.12, 0.16, 0.42), vec3(0.45, 0.65, 0.95), dayAmt);
+      col = mix(col, halo * mix(0.35, 0.8, dayAmt), smoothstep(0.6, 0.98, rim) * 0.4);
+      // the path of midnight, inked on the ground: a gold dashed line with dark edges
+      float lon = atan(-N.z, N.x);
+      float dl = mod(lon - midLon + 3.14159265, 6.2831853) - 3.14159265;
+      float dist = abs(dl) * sqrt(max(1.0 - N.y * N.y, 0.0));
+      float aaL = fwidth(dist) * 1.2 + 1e-6;
+      float pw = mix(0.00045, 0.003, smoothstep(0.15, 1.5, camD));
+      float inkB = 1.0 - smoothstep(pw * 1.7 - aaL, pw * 1.7 + aaL, dist);
+      float core = 1.0 - smoothstep(pw - aaL, pw + aaL, dist);
+      col = mix(col, vec3(0.03, 0.03, 0.09), inkB * 0.75 * pathAmt * (1.0 - near));
+      col = mix(col, vec3(1.0, 0.68, 0.3), core * pathAmt * (1.0 - near));
+      if (near > 0.001) {
+        float glow = exp(-pow(dist / (pw * 2.6), 2.0));
+        float thread = 1.0 - smoothstep(pw * 0.22 - aaL, pw * 0.22 + aaL, dist);
+        float sl = asin(N.y) * 700.0 + time * 0.6;
+        float sid = floor(sl), sf = fract(sl) - 0.5;
+        float side = dl * sqrt(max(1.0 - N.y * N.y, 0.0)) / (pw * 2.0) - (hash21(vec2(sid, 2.0)) - 0.5) * 2.4;
+        float spk = (1.0 - smoothstep(0.0, 0.35, length(vec2(sf * 3.0, side)))) * (0.5 + 0.5 * sin(time * 5.0 + sid * 3.1));
+        col += vec3(1.0, 0.62, 0.28) * glow * 0.32 * near * pathAmt;
+        col = mix(col, vec3(1.0, 0.86, 0.56), thread * 0.85 * near * pathAmt);
+        col += vec3(1.0, 0.85, 0.55) * spk * near * pathAmt;
+      }
+      gl_FragColor = vec4(col, 1.0);
+    }`
+});
+const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 256, 128), earthMat);
+world.add(earth);
+
+// clouds: their own shell, lit by sun and moon, glowing warm over cities
+const cloudMat = new THREE.ShaderMaterial({
+  uniforms: { cloudMap: { value: cloudTex }, nightMap: { value: nightTex }, sunDir: { value: sunDir }, moonDir: { value: moonDir }, camPos: { value: camera.position }, cloudShift: { value: 0 } },
+  vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vP;
+    void main(){ vUv = uv; vN = normalize(normal); vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader: `uniform sampler2D cloudMap, nightMap; uniform vec3 sunDir, moonDir, camPos; uniform float cloudShift;
+    varying vec2 vUv; varying vec3 vN; varying vec3 vP;
+    void main(){
+      vec2 uv = vUv + vec2(cloudShift, 0.0);
+      float raw = texture2D(cloudMap, uv).r;
+      float shape = smoothstep(0.44, 0.5, raw);                 // crisp, puffy silhouette
+      float top = smoothstep(0.56, 0.66, raw);                  // brighter, thicker middles
+      float edge = smoothstep(0.44, 0.47, raw) - smoothstep(0.47, 0.52, raw);   // inked outline
+      vec3 N = normalize(vN);
+      float sd = dot(N, sunDir);
+      float dayAmt = smoothstep(-0.05, 0.05, sd);
+      vec3 dayC = mix(vec3(0.86, 0.86, 0.97), vec3(1.0, 0.99, 0.96), top);
+      vec3 nightC = mix(vec3(0.07, 0.085, 0.2), vec3(0.15, 0.17, 0.34), top);
+      vec3 col = mix(nightC, dayC, dayAmt) + vec3(1.0, 0.5, 0.55) * 0.25 * exp(-pow(sd / 0.07, 2.0));
+      col = mix(col, vec3(0.16, 0.14, 0.32), edge * 0.5);
+      float fres = pow(1.0 - abs(dot(N, normalize(camPos - vP))), 3.0);
+      float camFade = smoothstep(0.08, 0.3, length(camPos - vP));
+      gl_FragColor = vec4(col, shape * mix(0.3, 0.9, dayAmt) * (1.0 - fres * 0.6) * camFade);
+    }`,
+  transparent: true, depthWrite: false
+});
+const cloudShell = new THREE.Mesh(new THREE.SphereGeometry(1.006, 192, 96), cloudMat);
+world.add(cloudShell);
+
+// atmosphere: a scattering rim, blue on the day side, deep blue on the night side
+const atmoMat = new THREE.ShaderMaterial({
+  uniforms: { sunDir: { value: sunDir }, camPos: { value: camera.position } },
+  vertexShader: `varying vec3 vW; varying vec3 vP; void main(){ vW = normalize(position); vP = position;
+    gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);} `,
+  fragmentShader: `uniform vec3 sunDir, camPos; varying vec3 vW; varying vec3 vP;
+    void main(){
+      vec3 V = normalize(vP - camPos);
+      float rim = 1.0 - abs(dot(vW, -V));
+      float i = smoothstep(0.6, 0.88, rim) * (1.0 - smoothstep(0.93, 1.0, rim)) * 0.45;
+      float sd = dot(vW, sunDir);
+      vec3 c = mix(vec3(0.12, 0.17, 0.55), vec3(0.45, 0.7, 1.0), smoothstep(-0.25, 0.35, sd));
+      c += vec3(1.0, 0.5, 0.6) * exp(-pow(sd / 0.12, 2.0)) * 0.5;
+      gl_FragColor = vec4(c * i, i);
+    }`,
+  side: THREE.BackSide, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false
+});
+world.add(new THREE.Mesh(new THREE.SphereGeometry(1.028, 128, 64), atmoMat));
+
+// moon: opposite the sun, high over the midnight side
+const moon = new THREE.Mesh(new THREE.SphereGeometry(1.1, 64, 32), new THREE.ShaderMaterial({
+  uniforms: { map: { value: moonTex }, sunDir: { value: sunDir } },
+  vertexShader: `varying vec2 vUv; varying vec3 vN; void main(){ vUv = uv; vN = normalize(mat3(modelMatrix)*normal); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);} `,
+  fragmentShader: `uniform sampler2D map; uniform vec3 sunDir; varying vec2 vUv; varying vec3 vN;
+    void main(){ vec3 c = texture2D(map, vUv).rgb; float l = max(dot(normalize(vN), sunDir), 0.0);
+      gl_FragColor = vec4(c * (0.02 + 1.7 * l) * vec3(1.0, 0.97, 0.92), 1.0); }`
+}));
+world.add(moon);
+
+// ---------- The midnight meridian ----------
+const lineGroup = new THREE.Group(); world.add(lineGroup);
+{
+  const pts = [];
+  for (let lat = -88; lat <= 88; lat += 1) pts.push(toVec(lat, 0, 1.0035));
+  lineGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: new THREE.Color(1.6, 1.0, 0.45), transparent: true, opacity: 0.5 })));
+}
+
+// ---------- Towns ----------
+const glowTex = (() => {
+  const c = document.createElement("canvas"); c.width = c.height = 64;
+  const x = c.getContext("2d"); const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, "rgba(255,240,210,1)"); g.addColorStop(0.25, "rgba(255,196,107,0.8)"); g.addColorStop(1, "rgba(255,160,60,0)");
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
+})();
+const tagsEl = document.getElementById("tags");
+const PER_TOWN = 90;
+const townPos = new Float32Array(cities.length * PER_TOWN * 3);
+const townSeed = new Float32Array(cities.length * PER_TOWN);
+const townLit = new Float32Array(cities.length * PER_TOWN).fill(-1);
+const townSize = new Float32Array(cities.length * PER_TOWN);
+const yAxis = new THREE.Vector3(0, 1, 0), zAxis = new THREE.Vector3(0, 0, 1);
+cities.forEach((c, ci) => {
+  c.pos = toVec(c.lat, c.lon, 1.0015);
+  c.normal = c.pos.clone().normalize();
+  const t1 = new THREE.Vector3().crossVectors(c.normal, Math.abs(c.normal.y) > 0.95 ? new THREE.Vector3(1, 0, 0) : yAxis).normalize();
+  const t2 = new THREE.Vector3().crossVectors(c.normal, t1);
+  const arms = 3 + Math.floor(Math.random() * 3), armAng = Math.random() * Math.PI;
+  for (let j = 0; j < PER_TOWN; j++) {
+    let r, a;
+    if (j < PER_TOWN * 0.45) { r = Math.pow(Math.random(), 1.6) * 0.0045; a = Math.random() * Math.PI * 2; }
+    else { r = 0.002 + Math.pow(Math.random(), 0.8) * 0.009; a = armAng + Math.floor(Math.random() * arms) * (Math.PI * 2 / arms) + (Math.random() - 0.5) * 0.35; }
+    const v = c.pos.clone().addScaledVector(t1, Math.cos(a) * r).addScaledVector(t2, Math.sin(a) * r).setLength(1.0015);
+    const k = ci * PER_TOWN + j;
+    townPos.set([v.x, v.y, v.z], k * 3);
+    townSeed[k] = Math.random();
+    townSize[k] = (r < 0.002 ? 1.4 : 0.8) * (0.6 + Math.random() * 0.8);
+  }
+  c.done = false; c.litAt = -1;
+  c.tag = document.createElement("div"); c.tag.className = "tag";
+  c.tag.innerHTML = `<span class="name">${c.name}</span><span class="when"></span>`;
+  c.tagWhen = c.tag.querySelector(".when");
+  tagsEl.appendChild(c.tag);
+});
+const townGeo = new THREE.BufferGeometry();
+townGeo.setAttribute("position", new THREE.BufferAttribute(townPos, 3));
+townGeo.setAttribute("seed", new THREE.BufferAttribute(townSeed, 1));
+townGeo.setAttribute("lit", new THREE.BufferAttribute(townLit, 1));
+townGeo.setAttribute("sz", new THREE.BufferAttribute(townSize, 1));
+const townMat = new THREE.ShaderMaterial({
+  uniforms: { time: { value: 0 }, scale: { value: 1 }, sunDir: { value: sunDir } },
+  vertexShader: `
+    attribute float seed; attribute float lit; attribute float sz;
+    uniform float time; uniform float scale; uniform vec3 sunDir;
+    varying vec3 vCol; varying float vA;
+    void main(){
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * mv;
+      float night = 1.0 - smoothstep(-0.12, 0.12, dot(normalize(position), sunDir));
+      float on = lit < 0.0 ? 0.0 : 1.0;
+      float age = on > 0.0 ? time - lit : 0.0;
+      float wave = on * smoothstep(seed * 0.9, seed * 0.9 + 0.25, age);
+      float twinkle = 0.85 + 0.15 * sin(time * (2.0 + seed * 3.0) + seed * 40.0);
+      vec3 cold = vec3(0.35, 0.45, 0.9);
+      vec3 warm = mix(vec3(1.6, 0.9, 0.35), vec3(1.6, 1.3, 0.9), seed);
+      vCol = mix(cold * 0.3, warm * (1.0 + 2.0 * exp(-age * 1.5)), wave) * twinkle;
+      vA = mix(0.35, 1.0, wave) * (0.25 + 0.75 * night);
+      gl_PointSize = clamp(scale * sz * (1.0 + 0.6 * wave) * 1.6 / -mv.z, 1.5, 7.0);
+    }`,
+  fragmentShader: `
+    varying vec3 vCol; varying float vA;
+    void main(){ float a = smoothstep(0.5, 0.0, length(gl_PointCoord - 0.5)); gl_FragColor = vec4(vCol * a * vA, a * vA); }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+});
+const towns = new THREE.Points(townGeo, townMat);
+towns.frustumCulled = false; world.add(towns);
+
+const pillarGeo = new THREE.CylinderGeometry(1, 1, 1, 20, 1, true); pillarGeo.translate(0, 0.5, 0);
+const pillarMat = () => new THREE.ShaderMaterial({
+  uniforms: { amt: { value: 0 } },
+  vertexShader: `varying float vY; varying vec3 vN; varying vec3 vV;
+    void main(){ vY = position.y; vec4 mv = modelViewMatrix*vec4(position,1.0);
+      vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
+  fragmentShader: `uniform float amt; varying float vY; varying vec3 vN; varying vec3 vV;
+    void main(){ float edge = pow(1.0 - abs(dot(vN, vV)), 0.6);
+      float a = (1.0 - edge) * pow(1.0 - vY, 2.2) * amt;
+      gl_FragColor = vec4(vec3(1.6, 1.0, 0.45) * a, a); }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+});
+const ringGeo = new THREE.RingGeometry(0.82, 1, 64);
+const ringMat = () => new THREE.ShaderMaterial({
+  uniforms: { amt: { value: 0 } },
+  vertexShader: `void main(){ gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader: `uniform float amt; void main(){ gl_FragColor = vec4(vec3(1.6, 1.05, 0.5) * amt, amt); }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+});
+cities.forEach(c => {
+  const pillar = new THREE.Mesh(pillarGeo, pillarMat());
+  pillar.position.copy(c.pos); pillar.quaternion.setFromUnitVectors(yAxis, c.normal); pillar.visible = false;
+  world.add(pillar); c.pillar = pillar;
+  const ring = new THREE.Mesh(ringGeo, ringMat());
+  ring.position.copy(c.pos).setLength(1.0025); ring.quaternion.setFromUnitVectors(zAxis, c.normal); ring.visible = false;
+  world.add(ring); c.ring = ring;
+});
+
+// ---------- Villages: a little storybook village at every town, far bigger than life ----------
+// Each region gets its own kind of house, and the south gets summer (it is December).
+const HOUSE_SIZE = 0.002;           // globe units (about 13 km: a pop-up-book scale, not real)
+function mergeParts(parts) {
+  parts = parts.map(([g, id]) => [g.index ? g.toNonIndexed() : g, id]);
+  let n = 0; for (const [g] of parts) n += g.attributes.position.count;
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), part = new Float32Array(n);
+  let o = 0;
+  for (const [g, id] of parts) {
+    const c = g.attributes.position.count;
+    pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3);
+    part.fill(id, o, o + c); o += c;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  out.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+  out.setAttribute("part", new THREE.BufferAttribute(part, 1));
+  return out;
+}
+// parts: 0 walls, 1 roof, 2 dark wood, 3 window, 4 door, 5 pine boughs, 6 trunk, 7 star, 8 palm fronds
+const box = (w, h, d, x, y, z) => { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y, z); return g; };
+const pane = (w, h, x, y, z, ry) => { const g = new THREE.PlaneGeometry(w, h); g.rotateY(ry); g.translate(x, y, z); return g; };
+const windowsOn = (P, w, d, y, cols, size = [0.15, 0.19]) => {
+  for (const x of cols) { P.push([pane(size[0], size[1], x, y, d / 2 + 0.003, 0), 3]); P.push([pane(size[0], size[1], x, y, -d / 2 - 0.003, Math.PI), 3]); }
+  P.push([pane(size[0], size[1], w / 2 + 0.003, y, 0, Math.PI / 2), 3]); P.push([pane(size[0], size[1], -w / 2 - 0.003, y, 0, -Math.PI / 2), 3]);
+};
+const ridgeRoof = (w, d, y, steep = 1) => { const g = new THREE.BoxGeometry(w, d / Math.SQRT2, d / Math.SQRT2); g.rotateX(Math.PI / 4); g.scale(1, steep, 1); g.translate(0, y, 0); return g; };
+const GEO = {
+  cottage: (() => { const P = [[box(1, 0.7, 0.8, 0, 0.35, 0), 0], [ridgeRoof(1.16, 0.84, 0.72), 1], [box(0.14, 0.35, 0.14, 0.28, 1.0, -0.12), 2]];
+    windowsOn(P, 1, 0.8, 0.38, [-0.24, 0.24]); P.push([pane(0.17, 0.3, 0, 0.15, 0.403, 0), 4]); return mergeParts(P); })(),
+  tower: (() => { const P = [[box(0.7, 1.6, 0.7, 0, 0.8, 0), 0], [new THREE.ConeGeometry(0.55, 0.9, 4).rotateY(Math.PI / 4).translate(0, 2.05, 0), 1]];
+    windowsOn(P, 0.7, 0.7, 1.25, [0], [0.16, 0.3]); P.push([pane(0.2, 0.36, 0, 0.18, 0.353, 0), 4]); return mergeParts(P); })(),
+  nordic: (() => { const P = [[box(0.9, 0.6, 0.7, 0, 0.3, 0), 0], [ridgeRoof(1.02, 0.76, 0.62, 1.7), 1], [box(0.12, 0.4, 0.12, -0.25, 1.0, 0.1), 2]];
+    for (const x of [-0.45, 0.45]) P.push([box(0.04, 0.6, 0.72, x, 0.3, 0), 2]);        // dark corner boards
+    windowsOn(P, 0.9, 0.7, 0.33, [-0.22, 0.22]); P.push([pane(0.16, 0.28, 0, 0.14, 0.353, 0), 4]); return mergeParts(P); })(),
+  gabled: (() => { const P = [[box(0.62, 1.3, 0.9, 0, 0.65, 0), 0]];
+    const r = new THREE.BoxGeometry(0.44, 0.44, 0.88); r.rotateZ(Math.PI / 4); r.translate(0, 1.3, 0); P.push([r, 1]);
+    [0.62, 0.46, 0.3, 0.14].forEach((w, i) => P.push([box(w, 0.15, 0.06, 0, 1.37 + i * 0.15, 0.43), 0]));   // stepped gable front
+    for (const y of [0.4, 0.85]) { P.push([pane(0.14, 0.22, -0.15, y, 0.453, 0), 3]); P.push([pane(0.14, 0.22, 0.15, y, 0.453, 0), 3]); P.push([pane(0.14, 0.22, -0.15, y, -0.453, Math.PI), 3]); P.push([pane(0.14, 0.22, 0.15, y, -0.453, Math.PI), 3]); }
+    P.push([pane(0.15, 0.24, 0, 1.25, 0.462, 0), 3]); return mergeParts(P); })(),
+  white: (() => { const P = [[box(0.9, 0.7, 0.9, 0, 0.35, 0), 0], [box(0.96, 0.06, 0.96, 0, 0.73, 0), 1], [box(0.4, 0.3, 0.4, 0.2, 0.9, -0.2), 0]];
+    windowsOn(P, 0.9, 0.9, 0.42, [-0.22, 0.22], [0.12, 0.18]); P.push([pane(0.18, 0.3, 0, 0.15, 0.453, 0), 4]); return mergeParts(P); })(),
+  dome: (() => { const P = [[box(0.95, 0.9, 0.95, 0, 0.45, 0), 0], [new THREE.SphereGeometry(0.42, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.9, 0), 1], [box(0.06, 0.22, 0.06, 0, 1.4, 0), 7]];
+    windowsOn(P, 0.95, 0.95, 0.5, [-0.25, 0, 0.25], [0.12, 0.22]); P.push([pane(0.22, 0.34, 0, 0.17, 0.478, 0), 4]); return mergeParts(P); })(),
+  pastel: (() => { const P = [[box(0.8, 1.05, 0.8, 0, 0.525, 0), 0], [box(0.86, 0.08, 0.86, 0, 1.08, 0), 1], [box(0.84, 0.05, 0.25, 0, 0.6, 0.5), 2]];
+    for (const y of [0.3, 0.78]) windowsOn(P, 0.8, 0.8, y, [-0.2, 0.2], [0.14, 0.2]); return mergeParts(P); })(),
+  asia: (() => { const P = [[box(0.85, 0.55, 0.7, 0, 0.275, 0), 0]];
+    const roof = new THREE.ConeGeometry(0.82, 0.42, 4); roof.rotateY(Math.PI / 4); roof.scale(1.2, 1, 1); roof.translate(0, 0.76, 0); P.push([roof, 1]);
+    windowsOn(P, 0.85, 0.7, 0.3, [-0.22, 0.22]); P.push([pane(0.18, 0.3, 0, 0.15, 0.353, 0), 4]); return mergeParts(P); })(),
+  pagoda: (() => { const P = [];
+    [[0.7, 0], [0.56, 0.62], [0.42, 1.2]].forEach(([w, y], i) => {
+      P.push([box(w, 0.42, w, 0, y + 0.21, 0), 0]);
+      const r = new THREE.ConeGeometry(w * 1.05, 0.28, 4); r.rotateY(Math.PI / 4); r.translate(0, y + 0.52, 0); P.push([r, 1]);
+      P.push([pane(0.12, 0.18, 0, y + 0.22, w / 2 + 0.003, 0), 3]);
+    });
+    P.push([box(0.04, 0.3, 0.04, 0, 1.85, 0), 7]); return mergeParts(P); })(),
+  adobe: (() => { const P = [[box(0.95, 0.62, 0.85, 0, 0.31, 0), 0], [box(0.99, 0.05, 0.89, 0, 0.635, 0), 1]];
+    for (const x of [-0.3, -0.1, 0.1, 0.3]) { const v = new THREE.CylinderGeometry(0.035, 0.035, 1.05, 5); v.rotateX(Math.PI / 2); v.translate(x, 0.55, 0); P.push([v, 2]); }   // vigas
+    windowsOn(P, 0.95, 0.85, 0.33, [-0.25, 0.25], [0.13, 0.17]); P.push([pane(0.2, 0.32, 0, 0.16, 0.428, 0), 4]); return mergeParts(P); })(),
+  // a plain toy pine for the woods round each town: three tiers, each with its own cap that takes the snow
+  pine: (() => { const P = [];
+    [[0.5, 0.5, 0.5], [0.4, 0.45, 0.85], [0.28, 0.4, 1.17]].forEach(([r, hgt, y]) => {
+      P.push([new THREE.ConeGeometry(r, hgt, 8).translate(0, y, 0), 9]);
+      P.push([new THREE.ConeGeometry(r * 0.6, hgt * 0.6, 8).translate(0, y + hgt * 0.21, 0).scale(1.03, 1.0, 1.03), 10]);
+    });
+    P.push([new THREE.CylinderGeometry(0.07, 0.09, 0.3, 6).translate(0, 0.12, 0), 6]); return mergeParts(P); })(),
+  xmas: (() => { const P = [];
+    [[0.62, 0.62, 0.55], [0.5, 0.55, 0.95], [0.36, 0.5, 1.3]].forEach(([r, hgt, y]) => P.push([new THREE.ConeGeometry(r, hgt, 9).translate(0, y, 0), 5]));
+    P.push([new THREE.CylinderGeometry(0.09, 0.11, 0.35, 6).translate(0, 0.17, 0), 6]);
+    P.push([new THREE.OctahedronGeometry(0.13).translate(0, 1.62, 0), 7]); return mergeParts(P); })(),
+  palm: (() => { const P = [];
+    for (let i = 0; i < 4; i++) P.push([new THREE.CylinderGeometry(0.05 - i * 0.006, 0.06 - i * 0.006, 0.36, 6).translate(0.02 * i * i, 0.18 + i * 0.34, 0), 6]);   // gently leaning trunk
+    for (let i = 0; i < 7; i++) {
+      const f = new THREE.ConeGeometry(0.09, 0.62, 4); f.scale(1, 1, 0.3); f.translate(0, 0.31, 0);
+      f.rotateZ(-1.15 - (i % 2) * 0.35); f.rotateY(i / 7 * Math.PI * 2); f.translate(0.18, 1.38, 0); P.push([f, 8]);
+    }
+    return mergeParts(P); })()
+};
+
+// which kind of town each place gets (broad regional styles, not portraits of the real cities)
+const REGION = {
+  nordic: ["Helsinki", "Stockholm", "Oslo", "Reykjavík", "Anchorage", "Moscow", "Calgary", "Montreal", "Halifax", "Minneapolis"],
+  gabled: ["Amsterdam", "Copenhagen", "Berlin", "Warsaw", "London", "Dublin", "Edinburgh", "Vienna", "Boston"],
+  white: ["Athens", "Cairo", "Dubai", "Tehran", "Karachi", "Istanbul", "Lisbon", "Dakar"],
+  asia: ["Tokyo", "Osaka", "Seoul", "Beijing", "Shanghai", "Taipei", "Hong Kong", "Hanoi", "Bangkok", "Kathmandu"],
+  pastel: ["Mumbai", "Delhi", "Kolkata", "Dhaka", "Colombo", "Bengaluru", "Lagos", "Nairobi", "Havana", "Manila", "Jakarta", "Kuala Lumpur", "Singapore", "Suva", "Apia", "Honolulu", "Rio de Janeiro", "Bogotá", "Miami"],
+  adobe: ["Mexico City", "Phoenix", "Lima", "Santiago", "Salt Lake City", "Denver", "Dallas", "Houston", "Los Angeles"]
+};
+const STYLE = {
+  cottage: { houses: ["cottage"], church: "tower", walls: [[0.85, 0.78, 0.62], [0.66, 0.24, 0.19], [0.82, 0.6, 0.32], [0.46, 0.53, 0.64], [0.5, 0.33, 0.22], [0.32, 0.47, 0.4]], tile: [0.62, 0.3, 0.22] },
+  nordic: { houses: ["nordic"], church: "tower", walls: [[0.6, 0.13, 0.1], [0.6, 0.13, 0.1], [0.82, 0.62, 0.25], [0.3, 0.38, 0.5], [0.85, 0.82, 0.74]], tile: [0.25, 0.22, 0.22] },
+  gabled: { houses: ["gabled", "gabled", "cottage"], church: "tower", walls: [[0.55, 0.22, 0.16], [0.38, 0.22, 0.15], [0.82, 0.76, 0.62], [0.22, 0.34, 0.28], [0.6, 0.3, 0.2]], tile: [0.3, 0.25, 0.25] },
+  white: { houses: ["white", "white", "dome"], church: "dome", walls: [[0.95, 0.93, 0.88], [0.92, 0.86, 0.72], [0.88, 0.78, 0.6]], tile: [0.25, 0.42, 0.72] },
+  asia: { houses: ["asia", "asia", "pagoda"], church: "pagoda", walls: [[0.88, 0.82, 0.7], [0.62, 0.2, 0.15], [0.75, 0.65, 0.5]], tile: [0.22, 0.26, 0.34] },
+  pastel: { houses: ["pastel", "pastel", "dome"], church: "dome", walls: [[0.95, 0.6, 0.65], [0.45, 0.8, 0.78], [0.97, 0.82, 0.35], [0.65, 0.85, 0.45], [0.95, 0.7, 0.45]], tile: [0.9, 0.88, 0.82] },
+  adobe: { houses: ["adobe"], church: "tower", walls: [[0.78, 0.5, 0.33], [0.85, 0.68, 0.5], [0.7, 0.42, 0.3]], tile: [0.6, 0.38, 0.26] }
+};
+const regionOf = c => Object.keys(REGION).find(k => REGION[k].includes(c.name)) || "cottage";
+// December snow: the cold north only. The southern hemisphere and the tropics are in summer.
+const WARM_NORTH = ["Barcelona", "Rome", "Lisbon", "Madrid", "Los Angeles", "San Francisco", "Seattle", "Vancouver", "Dublin", "London", "Edinburgh", "Athens", "Istanbul", "Atlanta", "Washington, D.C.", "Dallas", "Houston", "Phoenix", "Salt Lake City", "Tokyo", "Osaka", "Shanghai"];
+const snowyAt = c => c.lat > 34 && !WARM_NORTH.includes(c.name) && !["white", "pastel"].includes(regionOf(c));
+const summerAt = c => c.lat < -10 || Math.abs(c.lat) < 23.5;
+
+// one storybook material for every building and tree: flat moonlit tones, windows and lights that wake at midnight,
+// and a pop-up-book entrance: each piece folds up out of the ground as the sleigh comes near
+const villageMat = new THREE.ShaderMaterial({
+  uniforms: { time: { value: 0 }, moonDir: { value: moonDir }, sleigh: { value: new THREE.Vector3() }, popR: { value: 0.3 }, look: { value: LOOK_ID } },
+  vertexShader: `
+    attribute float part; attribute vec3 iColor; attribute vec3 iRoof; attribute float iLit; attribute float iSeed; attribute float iSnow;
+    uniform float time; uniform vec3 sleigh; uniform float popR;
+    varying vec3 vN; varying vec3 vCol; varying vec3 vRoof; varying float vPart; varying float vOn; varying float vSeed; varying vec3 vLoc; varying float vSnow;
+    void main(){
+      mat4 m = modelMatrix * instanceMatrix;
+      vec3 origin = m[3].xyz;
+      // fold up as the sleigh approaches; once Christmas has arrived, stay up
+      float d = distance(origin, sleigh);
+      float near = 1.0 - smoothstep(popR * 0.55 - iSeed * 0.04, popR, d);
+      float up = iLit >= 0.0 ? 1.0 : near;
+      float e = clamp(up, 0.0, 1.0);
+      float k = 1.0 + 2.2 * (e - 1.0) * (e - 1.0) * e;               // a little overshoot, like card springing up
+      float ang = (1.0 - e) * 1.5708;
+      vec3 p = position;
+      p = vec3(p.x, p.y * cos(ang) - p.z * sin(ang), p.y * sin(ang) + p.z * cos(ang));
+      p.y *= k;
+      vec3 n = vec3(normal.x, normal.y * cos(ang) - normal.z * sin(ang), normal.y * sin(ang) + normal.z * cos(ang));
+      vN = normalize(mat3(m) * n);
+      vCol = iColor; vRoof = iRoof; vPart = part; vSeed = iSeed; vLoc = position; vSnow = iSnow;
+      vOn = iLit < 0.0 ? 0.0 : smoothstep(0.0, 0.5, time - iLit - iSeed * 0.9);
+      gl_Position = projectionMatrix * viewMatrix * m * vec4(p, 1.0);
+    }`,
+  fragmentShader: `
+    uniform float time; uniform vec3 moonDir; uniform float look;
+    varying vec3 vN; varying vec3 vCol; varying vec3 vRoof; varying float vPart; varying float vOn; varying float vSeed; varying vec3 vLoc; varying float vSnow;
+    float hash(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+    vec3 bulbs(vec3 base, float density){
+      vec3 cell = floor(vLoc * 9.0);
+      float b = step(density, hash(cell)) * (1.0 - smoothstep(0.08, 0.16, length(fract(vLoc * 9.0) - 0.5)));
+      vec3 bulb = mix(vec3(2.4, 0.5, 0.35), vec3(2.4, 1.7, 0.6), hash(cell + 3.0));
+      return bulb * b * vOn * (0.6 + 0.4 * sin(time * 4.0 + hash(cell) * 30.0));
+    }
+    void main(){
+      vec3 N = normalize(vN);
+      float ndl = dot(N, moonDir);
+      float tone = ndl > 0.25 ? 1.0 : ndl > -0.15 ? 0.72 : 0.5;          // three painted tones
+      vec3 moon = vec3(0.62, 0.66, 0.95) * tone + vec3(0.02, 0.02, 0.06);
+      vec3 col = vCol; vec3 glow = vec3(0.0);
+      float flick = 0.85 + 0.15 * sin(time * 7.0 + vSeed * 50.0);
+      if (vPart < 0.5) col = vCol;
+      else if (vPart < 1.5) col = mix(vRoof, vec3(0.9, 0.93, 1.0), vSnow);
+      else if (vPart < 2.5) col = vec3(0.3, 0.2, 0.16);
+      else if (vPart < 3.5) { col = vec3(0.05, 0.06, 0.13); glow = vec3(2.2, 1.35, 0.5) * max(vOn, step(0.2, vSeed) * 0.45) * flick; }
+      else if (vPart < 4.5) col = vec3(0.3, 0.16, 0.1);
+      else if (vPart < 5.5) { col = mix(vec3(0.12, 0.42, 0.3), vec3(0.9, 0.93, 1.0), step(0.6, N.y) * 0.3 * vSnow); glow = bulbs(col, 0.8); }
+      else if (vPart < 6.5) col = vec3(0.36, 0.22, 0.12);
+      else if (vPart < 7.5) { col = vec3(0.4, 0.3, 0.1); glow = vec3(2.6, 1.9, 0.6) * (0.25 + 0.75 * vOn); }
+      else if (vPart < 8.5) { col = vec3(0.2, 0.5, 0.3); glow = bulbs(col, 0.86); }
+      else if (vPart < 9.5) col = vec3(0.1, 0.33, 0.25) * (0.8 + 0.35 * vSeed);
+      else col = mix(vec3(0.13, 0.4, 0.3) * (0.8 + 0.35 * vSeed), vec3(0.88, 0.92, 1.0), vSnow);
+      // warm lamplight from the lanes on the lower walls, stronger once Christmas arrives
+      float low = 1.0 - smoothstep(0.0, 0.9, vLoc.y);
+      vec3 warm = vec3(0.55, 0.32, 0.14) * low * (0.3 + 0.45 * vOn) * step(vPart, 2.5);
+      // a cool moonlit rim on the edges facing the sky
+      vec3 rim = vec3(0.12, 0.14, 0.26) * smoothstep(0.3, 0.9, N.y) * step(vPart, 1.5);
+      if (look > 0.5 && look < 1.5) {
+        // wooden toys: bright enamel paint, a glossy streak on every top face
+        vec3 paints[5]; paints[0] = vec3(0.78, 0.12, 0.1); paints[1] = vec3(0.12, 0.35, 0.75); paints[2] = vec3(0.95, 0.72, 0.15); paints[3] = vec3(0.12, 0.55, 0.32); paints[4] = vec3(0.95, 0.9, 0.8);
+        int k = int(floor(vSeed * 4.99));
+        vec3 pa = paints[0]; for (int i = 0; i < 5; i++) if (i == k) pa = paints[i];
+        int k2 = int(mod(floor(vSeed * 4.99) + 2.0, 5.0));
+        vec3 pb = paints[0]; for (int i = 0; i < 5; i++) if (i == k2) pb = paints[i];
+        if (vPart < 0.5) col = pa; else if (vPart < 1.5) col = pb; else if (vPart < 2.5) col = vec3(0.55, 0.35, 0.18);
+        else if (vPart > 4.5 && vPart < 5.5) col = vec3(0.1, 0.5, 0.25);
+        // cel shading: two hard bands of moonlight, a crisp bright cap on top faces, lamplight in flat steps
+        float lit2 = ndl > -0.05 ? 1.0 : 0.6;
+        moon = mix(vec3(0.62, 0.66, 0.95) * lit2 + vec3(0.02, 0.02, 0.06), vec3(lit2), 0.35);
+        rim = vec3(0.22) * step(0.9, N.y) * step(vPart, 5.5);
+        warm = vec3(0.55, 0.32, 0.14) * step(vLoc.y, 0.35) * (0.25 + 0.4 * vOn) * step(vPart, 2.5);
+      } else if (look > 1.5 && look < 2.5) {
+        // gingerbread: biscuit walls, thick white icing on the roofs and dripping down the walls, sweet windows
+        vec3 ginger = vec3(0.6, 0.32, 0.13) * (0.9 + 0.2 * vSeed);
+        float drip = step(0.9 - 0.07 * (0.5 + 0.5 * sin(vLoc.x * 38.0 + vLoc.z * 31.0)), vLoc.y);
+        if (vPart < 0.5) col = mix(ginger, vec3(0.98, 0.96, 0.93), drip);
+        else if (vPart < 1.5) col = vec3(0.98, 0.96, 0.93);
+        else if (vPart < 2.5) col = vec3(0.45, 0.22, 0.09);
+        else if (vPart < 3.5) glow = mix(vec3(2.2, 0.6, 1.0), vec3(0.6, 2.0, 0.9), step(0.5, fract(vSeed * 7.0))) * max(vOn, 0.5);
+        else if (vPart < 4.5) col = vec3(0.85, 0.15, 0.2);
+        else if (vPart < 5.5) col = mix(vec3(0.12, 0.5, 0.28), vec3(0.98, 0.96, 0.93), step(0.92, N.y) * 0.8);
+        moon = mix(moon, vec3(1.0, 0.95, 0.9), 0.4);
+      } else if (look > 2.5 && look < 3.5) {
+        // papercut: soft flat card colours, two tones only
+        col = mix(col, vec3(dot(col, vec3(0.33))), -0.2) * 1.15;
+        moon = vec3(0.75, 0.8, 1.0) * (ndl > 0.0 ? 1.0 : 0.72);
+        warm *= 0.4;
+      }
+      gl_FragColor = vec4(col * (moon + warm) + rim + glow, 1.0);
+    }`
+});
+
+// cel ink outline round every house and tree: the same fold-up, pushed outward a fixed on-screen width, back faces only
+const villageInkMat = new THREE.ShaderMaterial({
+  uniforms: villageMat.uniforms,
+  side: THREE.BackSide,
+  vertexShader: villageMat.vertexShader.replace("gl_Position = projectionMatrix * viewMatrix * m * vec4(p, 1.0);",
+    `vec3 wp = (m * vec4(p, 1.0)).xyz, wc = (m * vec4(0.0, 0.45 * k, 0.0, 1.0)).xyz;
+      wp += normalize(wp - wc + vN * 0.0001) * 0.0021 * distance(wp, cameraPosition) * e;
+      gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);`),
+  fragmentShader: `void main(){ gl_FragColor = vec4(0.05, 0.04, 0.12, 1.0); }`
+});
+const HOUSES_PER_TOWN = 34;
+const GROUND_R = 0.019;
+const groundGeo = new THREE.RingGeometry(0, 1, 64, 10);
+const groundMatBase = new THREE.ShaderMaterial({
+  uniforms: { time: villageMat.uniforms.time, litAt: { value: -1 }, rot: { value: 0 }, streets: { value: 4 }, snow: { value: 1 }, summer: { value: 0 }, seed: { value: 0 } },
+  vertexShader: `attribute vec3 sph; attribute float dry; varying vec2 vL; varying float vDry; void main(){ vL = position.xy; vDry = dry; gl_Position = projectionMatrix * viewMatrix * vec4(sph, 1.0); }`,
+  fragmentShader: `uniform float time, litAt, rot, streets, snow, summer, seed; varying vec2 vL; varying float vDry;
+    float h(float x){ return fract(sin(x * 91.7 + seed * 13.0) * 43758.5); }
+    void main(){
+      float r = length(vL), a = atan(vL.y, vL.x);
+      float on = litAt < 0.0 ? 0.0 : smoothstep(0.0, 1.2, time - litAt);
+      float edge = 0.72 + 0.12 * sin(a * 5.0 + seed * 9.0) + 0.06 * sin(a * 11.0 + seed * 3.0);
+      float clear = 1.0 - smoothstep(edge - 0.18, edge, r);
+      // lanes running out from the square, where most houses stand
+      float k = 6.2831853 / streets;
+      float la = mod(a - rot + k * 0.5, k) - k * 0.5;
+      float lane = (1.0 - smoothstep(0.02, 0.045, abs(sin(la)) * r)) * smoothstep(0.08, 0.12, r) * (1.0 - smoothstep(0.85, 0.98, r));
+      float square = 1.0 - smoothstep(0.1, 0.13, r);
+      vec3 ground = snow > 0.5 ? vec3(0.8, 0.86, 1.0) : summer > 0.5 ? vec3(0.42, 0.4, 0.32) : vec3(0.42, 0.44, 0.52);
+      vec3 path = snow > 0.5 ? vec3(0.5, 0.46, 0.52) : vec3(0.5, 0.42, 0.34);
+      vec3 col = mix(ground, path, max(lane, square));
+      // lanterns every so often along each lane
+      float li = floor(r * 7.0), lf = fract(r * 7.0) - 0.5;
+      float lamp = (1.0 - smoothstep(0.012, 0.03, length(vec2(lf / 7.0, sin(la) * r - 0.05)))) * step(0.15, r) * step(r, 0.85);
+      float flick = 0.8 + 0.2 * sin(time * 6.0 + li * 7.0 + a * 5.0);
+      vec3 glowC = vec3(1.0, 0.6, 0.25);
+      float pool = exp(-r * r * 5.0) * (0.12 + 0.3 * on);
+      vec3 outc = col * 0.75 + glowC * pool + glowC * 2.2 * lamp * flick * (0.55 + 0.45 * on);
+      float alpha = max(clear * 0.6, lamp) * smoothstep(0.35, 0.65, vDry);
+      gl_FragColor = vec4(outc, alpha);
+    }`,
+  transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+});
+function addGround(c, t1, t2, rot, streets, snow, summer, landAt) {
+  const geo = groundGeo.clone(), p = geo.attributes.position, sph = new Float32Array(p.count * 3), dry = new Float32Array(p.count), v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.copy(c.normal).addScaledVector(t1, p.getX(i) * GROUND_R).addScaledVector(t2, p.getY(i) * GROUND_R).normalize().multiplyScalar(1.00002);
+    sph.set([v.x, v.y, v.z], i * 3);
+    dry[i] = landAt(THREE.MathUtils.radToDeg(Math.asin(v.y / v.length())), THREE.MathUtils.radToDeg(Math.atan2(-v.z, v.x))) ? 1 : 0;
+  }
+  geo.setAttribute("sph", new THREE.BufferAttribute(sph, 3));
+  geo.setAttribute("dry", new THREE.BufferAttribute(dry, 1));
+  const mat = groundMatBase.clone();
+  mat.uniforms.time = villageMat.uniforms.time;
+  Object.assign(mat.uniforms.rot, { value: rot }); mat.uniforms.streets.value = streets; mat.uniforms.snow.value = snow; mat.uniforms.summer.value = summer ? 1 : 0; mat.uniforms.seed.value = Math.random();
+  const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.renderOrder = -1;
+  world.add(m); c.ground = m;
+}
+const villageObjs = [villageMat];
+const village = { built: false };
+function buildVillages(landAt) {
+  const recs = {};                       // geometry key -> list of instances, in city order
+  const add = (key, rec) => (recs[key] || (recs[key] = [])).push(rec);
+  const X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3();
+  const frame = (at, toward, sx, sy, sz) => {
+    Y.copy(at).normalize();
+    Z.copy(toward).sub(at); Z.addScaledVector(Y, -Z.dot(Y));
+    if (Z.lengthSq() < 1e-12) Z.set(1, 0, 0).addScaledVector(Y, -Y.x);
+    Z.normalize(); X.crossVectors(Y, Z).normalize();
+    return new THREE.Matrix4().makeBasis(X.clone().multiplyScalar(sx), Y.clone().multiplyScalar(sy), Z.clone().multiplyScalar(sz)).setPosition(Y.clone().multiplyScalar(0.99993));
+  };
+  cities.forEach((c, ci) => {
+    const region = regionOf(c), st = STYLE[region], snow = snowyAt(c) ? 1 : 0, summer = summerAt(c);
+    const t1 = new THREE.Vector3().crossVectors(c.normal, Math.abs(c.normal.y) > 0.95 ? new THREE.Vector3(1, 0, 0) : yAxis).normalize();
+    const t2 = new THREE.Vector3().crossVectors(c.normal, t1);
+    const centre = c.normal.clone();
+    const at = (r, a) => centre.clone().addScaledVector(t1, Math.cos(a) * r).addScaledVector(t2, Math.sin(a) * r).normalize();
+    const base = { ci, snow, roof: snow ? [0.9, 0.93, 1] : st.tile };
+    // the Christmas tree in the square
+    add("xmas", { ...base, m: frame(centre, at(0.01, 0), HOUSE_SIZE * 1.6, HOUSE_SIZE * 2.2, HOUSE_SIZE * 1.6), col: [0, 0, 0], seed: Math.random() });
+    const streets = 3 + Math.floor(Math.random() * 3), rot = Math.random() * Math.PI;
+    const dry = (r, a) => { for (let tries = 0; tries < 8; tries++) {
+      const cand = at(r * (1 - tries * 0.07), a + tries * 0.4);
+      if (landAt(THREE.MathUtils.radToDeg(Math.asin(cand.y)), THREE.MathUtils.radToDeg(Math.atan2(-cand.z, cand.x)))) return cand;
+    } return null; };
+    for (let j = 0; j <= HOUSES_PER_TOWN; j++) {
+      const r = j === 0 ? 0.005 : 0.0042 + Math.pow(Math.random(), 0.75) * 0.011;
+      const a = j === 0 ? rot : (Math.random() < 0.7 ? rot + Math.floor(Math.random() * streets) * (Math.PI * 2 / streets) + (Math.random() - 0.5) * 0.5 : Math.random() * Math.PI * 2);
+      const pos = dry(r, a) || (j < 8 ? at(r * 0.6, a) : null);
+      if (!pos) continue;
+      const face = centre.clone().addScaledVector(t1, (Math.random() - 0.5) * 0.005).addScaledVector(t2, (Math.random() - 0.5) * 0.005);
+      const s = HOUSE_SIZE * (0.8 + Math.random() * 0.45);
+      const wall = st.walls[Math.floor(Math.random() * st.walls.length)];
+      if (j === 0) add(st.church, { ...base, m: frame(pos, face, HOUSE_SIZE * 1.25, HOUSE_SIZE * 1.3, HOUSE_SIZE * 1.25), col: st.church === "tower" ? [0.8, 0.76, 0.68] : wall, seed: Math.random() });
+      else add(st.houses[Math.floor(Math.random() * st.houses.length)], { ...base, m: frame(pos, face, s * (0.9 + Math.random() * 0.3), s, s), col: wall, seed: Math.random() });
+    }
+    addGround(c, t1, t2, rot, streets, snow, summer, landAt);
+    // palms in summer towns, a few pines in snowy ones
+    const extra = summer ? 7 : snow ? 5 : 0;
+    for (let j = 0; j < extra; j++) {
+      const pos = dry(0.006 + Math.random() * 0.011, Math.random() * Math.PI * 2); if (!pos) continue;
+      const s = HOUSE_SIZE * (0.9 + Math.random() * 0.5);
+      add(summer ? "palm" : "xmas", { ...base, m: frame(pos, at(0.02, Math.random() * 6.28), s * (summer ? 1.2 : 0.8), s * (summer ? 1.3 : 1.1), s * (summer ? 1.2 : 0.8)), col: [0, 0, 0], seed: Math.random() });
+    }
+    // little woods: clumps of toy pines on the land around the town
+    if (!summer) {
+      const landOK = v => landAt(THREE.MathUtils.radToDeg(Math.asin(v.y)), THREE.MathUtils.radToDeg(Math.atan2(-v.z, v.x)));
+      const clumps = 5 + Math.floor(Math.random() * 4);
+      for (let k = 0; k < clumps; k++) {
+        const rc = 0.019 + Math.random() * 0.03, ac = Math.random() * Math.PI * 2, n = 7 + Math.floor(Math.random() * 10);
+        for (let j = 0; j < n; j++) {
+          const g1 = (Math.random() + Math.random() - 1) * 0.0055, g2 = (Math.random() + Math.random() - 1) * 0.0055;
+          const pos = at(Math.max(0.016, rc + g1), ac + g2 / rc);
+          if (!landOK(pos)) continue;
+          const sz = HOUSE_SIZE * (0.55 + Math.random() * 0.6);
+          add("pine", { ...base, m: frame(pos, at(0.04, Math.random() * 6.28), sz * 0.85, sz * 1.3, sz * 0.85), col: [0, 0, 0], seed: Math.random() });
+        }
+      }
+    }
+  });
+  cities.forEach(c => c.ranges = []);
+  for (const key in recs) {
+    const list = recs[key], n = list.length;
+    const geo = GEO[key].clone();
+    const col = new Float32Array(n * 3), roof = new Float32Array(n * 3), lit = new Float32Array(n).fill(-1), seed = new Float32Array(n), snow = new Float32Array(n);
+    const mesh = new THREE.InstancedMesh(geo, villageMat, n);
+    list.forEach((r, i) => { mesh.setMatrixAt(i, r.m); col.set(r.col, i * 3); roof.set(r.roof, i * 3); seed[i] = r.seed; snow[i] = r.snow;
+      if (key !== "xmas" && key !== "palm" && key !== "pine") (cities[r.ci].homes = cities[r.ci].homes || []).push({ base: new THREE.Vector3().setFromMatrixPosition(r.m), top: new THREE.Vector3(0, 1.25, 0).applyMatrix4(r.m) }); });
+    geo.setAttribute("iColor", new THREE.InstancedBufferAttribute(col, 3));
+    geo.setAttribute("iRoof", new THREE.InstancedBufferAttribute(roof, 3));
+    geo.setAttribute("iLit", new THREE.InstancedBufferAttribute(lit, 1));
+    geo.setAttribute("iSeed", new THREE.InstancedBufferAttribute(seed, 1));
+    geo.setAttribute("iSnow", new THREE.InstancedBufferAttribute(snow, 1));
+    mesh.frustumCulled = false; world.add(mesh);
+    if (LOOK === "wood") { const ink = new THREE.InstancedMesh(geo, villageInkMat, n); ink.instanceMatrix = mesh.instanceMatrix; ink.frustumCulled = false; world.add(ink); }
+    // each city's instances sit together in every mesh, so lighting a town is one range per mesh
+    let i = 0;
+    while (i < n) { const ci = list[i].ci; let j = i; while (j < n && list[j].ci === ci) j++; cities[ci].ranges.push([geo.attributes.iLit, i, j]); i = j; }
+  }
+  village.built = true;
+  cities.forEach(c => setVillageLit(c));
+}
+function setVillageLit(c) {
+  if (c.ground) c.ground.material.uniforms.litAt.value = c.done ? c.litAt : -1;
+  if (!village.built || !c.ranges) return;
+  for (const [attr, a, b] of c.ranges) { attr.array.fill(c.done ? c.litAt : -1, a, b); attr.needsUpdate = true; }
+}
+// read the land mask so no house is built in the sea
+{
+  const img = new Image();
+  img.onload = () => {
+    const cv = document.createElement("canvas"); cv.width = img.width; cv.height = img.height;
+    const cx = cv.getContext("2d"); cx.drawImage(img, 0, 0);
+    const d = cx.getImageData(0, 0, cv.width, cv.height).data, W = cv.width, H = cv.height;
+    buildVillages((lat, lon) => {
+      const x = Math.min(W - 1, Math.max(0, Math.floor((lon + 180) / 360 * W))), y = Math.min(H - 1, Math.max(0, Math.floor((90 - lat) / 180 * H)));
+      return d[(y * W + x) * 4] > 127;
+    });
+  };
+  img.src = "land-2k.png";
+}
+
+// presents tossed from the sleigh, tumbling down into each town as its midnight arrives
+const GIFT_N = 48, GIFT = 0.0011;
+const shadedBox = (sx, sy, sz) => {
+  const g = new THREE.BoxGeometry(sx, sy, sz).toNonIndexed(), n = g.attributes.normal, col = new Float32Array(n.count * 3);
+  for (let i = 0; i < n.count; i++) { const k = n.getY(i) > 0.5 ? 1.0 : n.getY(i) < -0.5 ? 0.45 : Math.abs(n.getX(i)) > 0.5 ? 0.78 : 0.62; col.set([k, k, k], i * 3); }
+  g.setAttribute("color", new THREE.BufferAttribute(col, 3)); return g;
+};
+const giftBox = new THREE.InstancedMesh(shadedBox(1, 0.8, 1), new THREE.MeshBasicMaterial({ vertexColors: true }), GIFT_N);
+const ribbonA = new THREE.InstancedMesh(shadedBox(0.22, 0.84, 1.04), new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xffd27a }), GIFT_N);
+const ribbonB = new THREE.InstancedMesh(shadedBox(1.04, 0.84, 0.22), ribbonA.material, GIFT_N);
+const bow = new THREE.InstancedMesh(shadedBox(0.45, 0.3, 0.45), ribbonA.material, GIFT_N);
+const PAPER = [0xd9343a, 0x2f8f5b, 0x3e64c8, 0xf1e6cf, 0x9b3fb5].map(c => new THREE.Color(c));
+const gifts = [];
+for (let i = 0; i < GIFT_N; i++) { gifts.push({ on: false, t: 0, from: new THREE.Vector3(), to: new THREE.Vector3(), spin: new THREE.Vector3(), land: 0 }); giftBox.setColorAt(i, PAPER[i % PAPER.length]); }
+for (const m of [giftBox, ribbonA, ribbonB, bow]) { m.frustumCulled = false; m.count = GIFT_N; world.add(m); }
+const giftM = new THREE.Matrix4(), giftQ = new THREE.Quaternion(), giftE = new THREE.Euler(), giftS = new THREE.Vector3(), giftP = new THREE.Vector3(), giftN = new THREE.Vector3(), hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+const bowOff = new THREE.Matrix4().makeTranslation(0, 0.52, 0);
+// a little gold burst where each present lands
+const POP_N = GIFT_N;
+const popGeo = new THREE.BufferGeometry();
+popGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(POP_N * 3), 3));
+popGeo.setAttribute("age", new THREE.BufferAttribute(new Float32Array(POP_N).fill(1), 1));
+const popMat = new THREE.ShaderMaterial({
+  uniforms: { scale: { value: 1 } },
+  vertexShader: `attribute float age; uniform float scale; varying float vA; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
+    vA = 1.0 - age; gl_PointSize = clamp(scale * (0.0008 + age * 0.003) / -mv.z * 900.0, 1.0, 120.0) * step(age, 0.999); }`,
+  fragmentShader: `varying float vA; void main(){ vec2 q = gl_PointCoord - 0.5; float d = length(q);
+    float ring = smoothstep(0.08, 0.0, abs(d - 0.32)) ; float core = smoothstep(0.25, 0.0, d);
+    float rays = max(smoothstep(0.05, 0.0, abs(q.x)), smoothstep(0.05, 0.0, abs(q.y))) * smoothstep(0.5, 0.1, d);
+    gl_FragColor = vec4(vec3(1.0, 0.8, 0.45) * (ring * 0.7 + core + rays * 0.8) * vA * vA, 1.0); }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+});
+const pops = new THREE.Points(popGeo, popMat); pops.frustumCulled = false; world.add(pops);
+let giftTimer = 0, giftNext = 0, popNext = 0;
+function tossGift(fromPos, c) {
+  const g = gifts[giftNext]; giftNext = (giftNext + 1) % GIFT_N;
+  const t1 = new THREE.Vector3().crossVectors(c.normal, yAxis).normalize(), t2 = new THREE.Vector3().crossVectors(c.normal, t1);
+  const r = 0.002 + Math.random() * 0.011, a = Math.random() * Math.PI * 2;
+  g.home = c.homes && c.homes.length ? c.homes[Math.floor(Math.random() * c.homes.length)] : null; g.town = c;
+  if (g.home) g.to.copy(g.home.base).addScaledVector(t1, 0.0012).setLength(1.0003);
+  else g.to.copy(c.normal).addScaledVector(t1, Math.cos(a) * r).addScaledVector(t2, Math.sin(a) * r).setLength(1.0003);
+  g.from.copy(fromPos); g.t = 0; g.on = true; g.land = 0;
+  g.spin.set(Math.random() * 6 - 3, Math.random() * 6 - 3, Math.random() * 6 - 3);
+}
+function updateGifts(dt) {
+  const pa = popGeo.attributes.age, pp = popGeo.attributes.position;
+  for (let i = 0; i < POP_N; i++) pa.array[i] = Math.min(1, pa.array[i] + dt / 0.7);
+  gifts.forEach((g, i) => {
+    if (!g.on) { for (const m of [giftBox, ribbonA, ribbonB, bow]) m.setMatrixAt(i, hidden); return; }
+    g.t += dt / 1.5;
+    let sc = 1;
+    if (g.t >= 1) {
+      if (!g.land && g.home && ARRIVE === "bubbles" && Math.random() < 0.3) sayFrom(g.home.top, g.town);
+      if (!g.land) { g.land = 1; pp.setXYZ(popNext, g.to.x, g.to.y, g.to.z); pa.array[popNext] = 0; popNext = (popNext + 1) % POP_N; pp.needsUpdate = true; }
+      sc = Math.max(0, 1 - (g.t - 1) * 5);
+      if (sc <= 0) g.on = false;
+    }
+    const u = Math.min(g.t, 1);
+    giftN.copy(g.from).normalize();
+    giftP.lerpVectors(g.from, g.to, u * u * 0.4 + u * 0.6).addScaledVector(giftN, 0.0022 * 4 * u * (1 - u));   // a little toss up, then down
+    giftE.set(g.spin.x * u, g.spin.y * u, g.spin.z * u);
+    giftQ.setFromUnitVectors(yAxis, giftN).multiply(new THREE.Quaternion().setFromEuler(giftE));
+    giftS.setScalar(GIFT * sc * (0.6 + 0.4 * Math.min(1, g.t * 4)));
+    giftM.compose(giftP, giftQ, giftS);
+    giftBox.setMatrixAt(i, giftM); ribbonA.setMatrixAt(i, giftM); ribbonB.setMatrixAt(i, giftM);
+    bow.setMatrixAt(i, tmpGiftM.multiplyMatrices(giftM, bowOff));
+  });
+  for (const m of [giftBox, ribbonA, ribbonB, bow]) m.instanceMatrix.needsUpdate = true;
+  pa.needsUpdate = true;
+}
+const tmpGiftM = new THREE.Matrix4();
+
+// on the whole-world view, Santa is a bright gold star riding the line
+const santaDot = new THREE.Points(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(3), 3)), new THREE.ShaderMaterial({
+  uniforms: { time: villageMat.uniforms.time, dpr: { value: renderer.getPixelRatio() } },
+  vertexShader: `uniform float time, dpr; varying float vP; void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    vP = 0.5 + 0.5 * sin(time * 3.0); gl_PointSize = (34.0 + vP * 10.0) * dpr; }`,
+  fragmentShader: `varying float vP; void main(){ vec2 q = gl_PointCoord - 0.5; float d = length(q);
+    float rays = max(max(0.0, 1.0 - abs(q.y) * 22.0 / (1.0 - abs(q.x) * 1.95)), max(0.0, 1.0 - abs(q.x) * 22.0 / (1.0 - abs(q.y) * 1.95)));
+    float core = smoothstep(0.1, 0.0, d), halo = pow(max(0.0, 1.0 - d * 2.0), 3.0) * (0.35 + 0.25 * vP);
+    gl_FragColor = vec4(vec3(1.0, 0.82, 0.48) * (core * 1.5 + halo + rays * 0.9), 1.0); }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+}));
+santaDot.frustumCulled = false; santaDot.renderOrder = 5; world.add(santaDot);
+
+// falling snow around the sleigh, streaming past as it flies
+const SNOW_N = phone ? 700 : 1400;
+const snowSeed = new Float32Array(SNOW_N * 3);
+for (let i = 0; i < SNOW_N * 3; i++) snowSeed[i] = Math.random();
+const snowGeo = new THREE.BufferGeometry();
+snowGeo.setAttribute("position", new THREE.BufferAttribute(snowSeed, 3));
+const snowMat = new THREE.ShaderMaterial({
+  uniforms: { time: { value: 0 }, centre: { value: new THREE.Vector3() }, ax: { value: new THREE.Vector3() }, ay: { value: new THREE.Vector3() }, az: { value: new THREE.Vector3() }, scale: { value: 1 }, amt: { value: 1 } },
+  vertexShader: `uniform float time; uniform vec3 centre, ax, ay, az; uniform float scale, amt; varying float vA;
+    void main(){
+      vec3 s = position;
+      vec3 q = fract(s + vec3(sin(time * 0.4 + s.y * 20.0) * 0.01, -time * 0.035, time * 0.12)) - 0.5;   // fall, sway, stream past
+      vec3 w = centre + (ax * q.x + ay * q.y + az * q.z) * 0.09;
+      vec4 mv = modelViewMatrix * vec4(w, 1.0); gl_Position = projectionMatrix * mv;
+      vA = amt * (1.0 - smoothstep(0.32, 0.5, length(q))) * (0.5 + 0.5 * s.x);
+      gl_PointSize = clamp(scale * (0.00012 + s.z * 0.00012) / -mv.z * 900.0, 1.0, 9.0); }`,
+  fragmentShader: `varying float vA; void main(){ float a = smoothstep(0.5, 0.15, length(gl_PointCoord - 0.5)) * vA; gl_FragColor = vec4(vec3(0.9, 0.94, 1.0) * a, a); }`,
+  transparent: true, depthWrite: false
+});
+const snowfall = new THREE.Points(snowGeo, snowMat); snowfall.frustumCulled = false;
+
+// ---------- Arrival: what each town does when Christmas reaches it ----------
+// "lanterns": paper lanterns float up from the rooftops and stay hanging in the sky, leaving a trail of lit towns
+// "soldiers": two wooden toy soldiers pop up at the edge of town and salute as the sleigh passes
+const ARRIVE = "bubbles";   // or "ring" / "lanterns" / "soldiers"
+const ARRIVE_TEST_AGE = 0;
+const arriveBasis = cities.map(c => {
+  const t1 = new THREE.Vector3().crossVectors(c.normal, Math.abs(c.normal.y) > 0.95 ? new THREE.Vector3(1, 0, 0) : yAxis).normalize();
+  const t2 = new THREE.Vector3().crossVectors(c.normal, t1);
+  return { t1, t2, q: new THREE.Quaternion().setFromUnitVectors(yAxis, c.normal) };
+});
+const _aP = new THREE.Vector3(), _aS = new THREE.Vector3(), _aQ = new THREE.Quaternion(), _aQ2 = new THREE.Quaternion(), _aM = new THREE.Matrix4(), _aM2 = new THREE.Matrix4(), _aD = new THREE.Vector3();
+const shadeGeo = (g, col) => {
+  g = g.index ? g.toNonIndexed() : g;
+  const n = g.attributes.normal, c = new Float32Array(n.count * 3), base = new THREE.Color(col);
+  for (let i = 0; i < n.count; i++) { const k = 0.62 + 0.38 * Math.max(0, n.getY(i)) + 0.12 * Math.max(0, n.getZ(i)); c.set([base.r * k, base.g * k, base.b * k], i * 3); }
+  g.setAttribute("color", new THREE.BufferAttribute(c, 3)); g.deleteAttribute("uv"); return g;
+};
+const mergeGeos = parts => {
+  const out = new THREE.BufferGeometry();
+  for (const name of ["position", "normal", "color"]) {
+    const arrs = parts.map(p => p.attributes[name].array), len = arrs.reduce((s, a) => s + a.length, 0), m = new Float32Array(len);
+    let o = 0; for (const a of arrs) { m.set(a, o); o += a.length; }
+    out.setAttribute(name, new THREE.BufferAttribute(m, 3));
+  }
+  return out;
+};
+const part = (g, col, x, y, z) => shadeGeo(g.translate(x, y, z), col);
+
+// --- speech bubbles: houses cheer when their present lands ---
+const CHEERS = ["Santa came!", "He was here!", "Presents!", "Merry Christmas!", "Ho ho ho!", "Look, a present!", "Yay!", "Thank you, Santa!",
+  "He came!", "Best night ever!", "It's Christmas!", "Wake up, he's been!"];
+const LOCAL_CHEER = {
+  "Madrid": "¡Feliz Navidad!", "Barcelona": "¡Feliz Navidad!", "Mexico City": "¡Feliz Navidad!", "Bogotá": "¡Feliz Navidad!", "Lima": "¡Feliz Navidad!",
+  "Santiago": "¡Feliz Navidad!", "Buenos Aires": "¡Feliz Navidad!", "Havana": "¡Feliz Navidad!",
+  "Lisbon": "Feliz Natal!", "Rio de Janeiro": "Feliz Natal!", "São Paulo": "Feliz Natal!",
+  "Paris": "Joyeux Noël !", "Montreal": "Joyeux Noël !", "Dakar": "Joyeux Noël !",
+  "Berlin": "Frohe Weihnachten!", "Vienna": "Frohe Weihnachten!", "Rome": "Buon Natale!", "Amsterdam": "Vrolijk kerstfeest!",
+  "Warsaw": "Wesołych Świąt!", "Stockholm": "God jul!", "Oslo": "God jul!", "Copenhagen": "Glædelig jul!", "Helsinki": "Hyvää joulua!",
+  "Reykjavík": "Gleðileg jól!", "Athens": "Καλά Χριστούγεννα!", "Dublin": "Nollaig shona!",
+  "Tokyo": "メリークリスマス！", "Osaka": "メリークリスマス！", "Seoul": "메리 크리스마스!", "Shanghai": "圣诞快乐！", "Beijing": "圣诞快乐！",
+  "Hong Kong": "聖誕快樂！", "Taipei": "聖誕快樂！", "Manila": "Maligayang Pasko!", "Jakarta": "Selamat Natal!", "Honolulu": "Mele Kalikimaka!"
+};
+const BUBBLE_N = 7, BUBBLE_LIFE = 2.8;
+const bubbles = [];
+for (let i = 0; i < BUBBLE_N; i++) {
+  const el = document.createElement("div"); el.className = "bubble"; el.setAttribute("aria-hidden", "true");
+  const sp = document.createElement("span"); el.appendChild(sp); tagsEl.appendChild(el);
+  bubbles.push({ el, sp, pos: new THREE.Vector3(), born: -99, last: "" });
+}
+let bubbleNext = 0, lastCheer = "";
+let lastSay = -99;
+function sayFrom(pos, c) {
+  if (mode === "globe") return;
+  // keep it light: at most three bubbles up at once, and a breath between them
+  const up = bubbles.filter(o => clock.elapsedTime - o.born < BUBBLE_LIFE).length;
+  if (up >= 3 || clock.elapsedTime - lastSay < 1.1) return;
+  lastSay = clock.elapsedTime;
+  const b = bubbles[bubbleNext]; bubbleNext = (bubbleNext + 1) % BUBBLE_N;
+  const showing = bubbles.filter(o => clock.elapsedTime - o.born < BUBBLE_LIFE).map(o => o.sp.textContent);
+  let text, tries = 0;
+  do { text = LOCAL_CHEER[c.name] && Math.random() < 0.35 ? LOCAL_CHEER[c.name] : CHEERS[Math.floor(Math.random() * CHEERS.length)]; }
+  while ((text === lastCheer || showing.includes(text)) && ++tries < 20);
+  lastCheer = text;
+  b.sp.textContent = text; b.pos.copy(pos); b.born = clock.elapsedTime + ARRIVE_TEST_AGE * 0;
+}
+const _bp = new THREE.Vector3();
+function updateBubbles(t) {
+  const placed = [];
+  for (const b of bubbles) {
+    const age = t - b.born + ARRIVE_TEST_AGE;
+    if (age > BUBBLE_LIFE || mode === "globe") { b.el.style.opacity = 0; continue; }
+    _bp.copy(b.pos).project(camera);
+    const facing = b.pos.clone().normalize().dot(proj.copy(camera.position).sub(b.pos).normalize()) > 0.02;
+    if (_bp.z > 1 || !facing) { b.el.style.opacity = 0; continue; }
+    let x = (_bp.x * 0.5 + 0.5) * innerWidth, y = (-_bp.y * 0.5 + 0.5) * innerHeight;
+    x = Math.min(x, innerWidth - (b.sp.offsetWidth || 120) - 6);                                      // keep the whole bubble on screen
+    for (const p of placed) if (Math.abs(p[0] - x) < 130 && Math.abs(p[1] - y) < 34) y = p[1] - 38;   // stack instead of overlapping
+    placed.push([x, y]);
+    const pop = age < 0.35 ? 1 + Math.sin(age / 0.35 * Math.PI) * 0.18 - (1 - age / 0.35) * 0.7 : 1;
+    const rise = age * 10;
+    b.el.style.transform = `translate(${x.toFixed(1)}px, ${(y - rise).toFixed(1)}px)`;
+    b.sp.style.setProperty("--s", Math.max(0.3, pop).toFixed(3));
+    b.el.style.opacity = Math.min(1, age * 6, (BUBBLE_LIFE - age) / 0.5).toFixed(2);
+  }
+}
+// a couple of houses cheer the moment midnight arrives, even before the presents land
+function cheerTown(c) {
+  if (!c.homes || mode === "globe") return;
+  const pick = () => c.homes[Math.floor(Math.random() * c.homes.length)].top;
+  sayFrom(pick(), c);
+}
+
+// --- lanterns ---
+const LANT_PER = 9, LANT = 0.00075;
+const lantGeo = (() => {
+  const pts = []; for (let i = 0; i <= 10; i++) { const y = i / 10; pts.push(new THREE.Vector2(0.3 + 0.22 * Math.sin(Math.PI * y), y - 0.5)); }
+  const g = new THREE.LatheGeometry(pts, 14).toNonIndexed(), p = g.attributes.position, col = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i) + 0.5, k = 0.5 + 0.75 * Math.sin(Math.PI * y) + 0.15 * Math.abs(Math.sin(p.getX(i) * 9 + p.getZ(i) * 9)); col.set([k, k, k], i * 3); }
+  g.setAttribute("color", new THREE.BufferAttribute(col, 3)); return g;
+})();
+const LANT_COL = [[1.5, 0.62, 0.22], [1.45, 0.9, 0.35], [1.4, 0.4, 0.22], [1.5, 1.05, 0.5]];
+const lantN = cities.length * LANT_PER;
+const lantMesh = new THREE.InstancedMesh(lantGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), lantN);
+const lants = [];
+for (let i = 0; i < lantN; i++) {
+  const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * GROUND_R * 0.55;
+  lants.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, h: 0.004 + Math.random() * 0.007, delay: (i % LANT_PER) * 0.45 + Math.random() * 0.4, ph: Math.random() * 6.3, tilt: (Math.random() - 0.5) * 0.3 });
+  const c = LANT_COL[i % LANT_COL.length]; lantMesh.setColorAt(i, new THREE.Color(c[0], c[1], c[2]));
+  lantMesh.setMatrixAt(i, hidden);
+}
+lantMesh.frustumCulled = false;
+const lantHaloGeo = new THREE.BufferGeometry();
+lantHaloGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(lantN * 3), 3));
+lantHaloGeo.setAttribute("vis", new THREE.BufferAttribute(new Float32Array(lantN), 1));
+const lantHaloMat = new THREE.ShaderMaterial({
+  uniforms: { tex: { value: glowTex }, scale: { value: 1 } },
+  vertexShader: `attribute float vis; varying float vV; uniform float scale; void main(){ vV = vis; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
+    gl_PointSize = clamp(scale * 0.0042 / -mv.z * 900.0, 2.0, 70.0) * step(0.01, vis); }`,
+  fragmentShader: `uniform sampler2D tex; varying float vV; void main(){ vec4 t = texture2D(tex, gl_PointCoord); gl_FragColor = vec4(t.rgb * vec3(1.25, 0.72, 0.3) * 0.75 * vV, t.a * vV); }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+});
+const lantHalo = new THREE.Points(lantHaloGeo, lantHaloMat); lantHalo.frustumCulled = false;
+if (ARRIVE === "lanterns") { world.add(lantMesh); world.add(lantHalo); }
+function updateLanterns(t) {
+  const hp = lantHaloGeo.attributes.position.array, hv = lantHaloGeo.attributes.vis.array;
+  cities.forEach((c, ci) => {
+    const B = arriveBasis[ci];
+    for (let k = 0; k < LANT_PER; k++) {
+      const i = ci * LANT_PER + k, L = lants[i];
+      const a = c.done ? t - c.litAt + ARRIVE_TEST_AGE - L.delay : -1;
+      if (a < 0) { lantMesh.setMatrixAt(i, hidden); hv[i] = 0; continue; }
+      const rise = 1 - Math.exp(-a * 0.32), spread = 1 + rise * 0.9;
+      const sway = Math.sin(t * 0.7 + L.ph) * 0.0005 * rise;
+      _aP.copy(c.normal).multiplyScalar(1.0008 + L.h * rise).addScaledVector(B.t1, L.x * spread + sway).addScaledVector(B.t2, L.y * spread);
+      const grow = Math.min(1, a * 2.5);
+      _aQ2.setFromEuler(giftE.set(L.tilt + Math.sin(t * 1.1 + L.ph) * 0.08, 0, Math.sin(t * 0.9 + L.ph) * 0.1));
+      _aQ.copy(B.q).multiply(_aQ2);
+      _aS.set(LANT, LANT * 1.25, LANT).multiplyScalar(grow);
+      lantMesh.setMatrixAt(i, _aM.compose(_aP, _aQ, _aS));
+      hp[i * 3] = _aP.x; hp[i * 3 + 1] = _aP.y; hp[i * 3 + 2] = _aP.z;
+      hv[i] = grow * (0.75 + 0.25 * Math.sin(t * 3.1 + L.ph * 3));
+    }
+  });
+  lantMesh.instanceMatrix.needsUpdate = true;
+  lantHaloGeo.attributes.position.needsUpdate = lantHaloGeo.attributes.vis.needsUpdate = true;
+  lantHaloMat.uniforms.scale.value = renderer.getPixelRatio() * innerHeight / 900;
+}
+
+// --- toy soldiers ---
+const SOL = 0.0042;
+const solBodyGeo = mergeGeos([
+  part(new THREE.BoxGeometry(0.09, 0.07, 0.15), 0x161210, -0.065, 0.035, 0.02), part(new THREE.BoxGeometry(0.09, 0.07, 0.15), 0x161210, 0.065, 0.035, 0.02),
+  part(new THREE.CylinderGeometry(0.055, 0.055, 0.28, 10), 0x2848a8, -0.065, 0.2, 0), part(new THREE.CylinderGeometry(0.055, 0.055, 0.28, 10), 0x2848a8, 0.065, 0.2, 0),
+  part(new THREE.CylinderGeometry(0.13, 0.14, 0.34, 14), 0xc8202a, 0, 0.5, 0),
+  part(new THREE.CylinderGeometry(0.145, 0.145, 0.045, 14), 0xf4efe4, 0, 0.38, 0),
+  part(new THREE.BoxGeometry(0.05, 0.3, 0.02), 0xf4efe4, 0, 0.52, 0.128),
+  part(new THREE.SphereGeometry(0.018, 6, 4), 0xf2b640, 0, 0.6, 0.142), part(new THREE.SphereGeometry(0.018, 6, 4), 0xf2b640, 0, 0.5, 0.142),
+  part(new THREE.SphereGeometry(0.1, 14, 10), 0xf0c4a0, 0, 0.75, 0),
+  part(new THREE.SphereGeometry(0.03, 8, 6), 0xe0605a, -0.06, 0.73, 0.075), part(new THREE.SphereGeometry(0.03, 8, 6), 0xe0605a, 0.06, 0.73, 0.075),
+  part(new THREE.SphereGeometry(0.014, 6, 4), 0x111111, -0.035, 0.77, 0.092), part(new THREE.SphereGeometry(0.014, 6, 4), 0x111111, 0.035, 0.77, 0.092),
+  part(new THREE.CylinderGeometry(0.11, 0.11, 0.26, 14), 0x15121a, 0, 0.94, 0),
+  part(new THREE.BoxGeometry(0.06, 0.06, 0.03), 0xf2b640, 0, 0.92, 0.11),
+  part(new THREE.SphereGeometry(0.035, 8, 6), 0xd02030, 0, 1.08, 0),
+  part(new THREE.BoxGeometry(0.06, 0.05, 0.13), 0xf2b640, -0.17, 0.66, 0),
+  part(new THREE.CylinderGeometry(0.045, 0.045, 0.27, 8), 0xc8202a, -0.175, 0.5, 0),
+  part(new THREE.SphereGeometry(0.05, 8, 6), 0xf4efe4, -0.175, 0.35, 0),
+]);
+const solArmGeo = mergeGeos([
+  part(new THREE.BoxGeometry(0.06, 0.05, 0.13), 0xf2b640, 0, 0.0, 0),
+  part(new THREE.CylinderGeometry(0.045, 0.045, 0.27, 8), 0xc8202a, 0, -0.14, 0),
+  part(new THREE.SphereGeometry(0.05, 8, 6), 0xf4efe4, 0, -0.3, 0),
+]);
+const solN = cities.length * 2;
+const solMat = new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(0.95, 0.95, 1.0) });
+const solBody = new THREE.InstancedMesh(solBodyGeo, solMat, solN), solArm = new THREE.InstancedMesh(solArmGeo, solMat, solN);
+for (let i = 0; i < solN; i++) { solBody.setMatrixAt(i, hidden); solArm.setMatrixAt(i, hidden); }
+solBody.frustumCulled = solArm.frustumCulled = false;
+if (ARRIVE === "soldiers") { world.add(solBody); world.add(solArm); }
+const solUp = new Float32Array(cities.length).fill(-1);
+const _sh = new THREE.Matrix4().makeTranslation(0.175, 0.66, 0), _sr = new THREE.Matrix4(), _se = new THREE.Euler();
+function updateSoldiers(t) {
+  cities.forEach((c, ci) => {
+    const B = arriveBasis[ci], near = rig.position.distanceTo(c.pos);
+    if (solUp[ci] < 0 && (c.done || near < 0.09)) solUp[ci] = t;
+    if (!c.done && near >= 0.09) solUp[ci] = -1;
+    for (let s = 0; s < 2; s++) {
+      const i = ci * 2 + s;
+      if (solUp[ci] < 0) { solBody.setMatrixAt(i, hidden); solArm.setMatrixAt(i, hidden); continue; }
+      const a = t - solUp[ci] + ARRIVE_TEST_AGE - s * 0.15;
+      const pop = a <= 0 ? 0 : 1 - Math.exp(-a * 5) * Math.cos(a * 11);
+      const side = s ? 1 : -1;
+      _aP.copy(c.normal).multiplyScalar(1.00004).addScaledVector(B.t1, side * GROUND_R * 0.62).addScaledVector(B.t2, GROUND_R * 0.15).normalize().multiplyScalar(1.00004);
+      // turn to face the sleigh
+      _aD.copy(rig.position).sub(_aP).applyQuaternion(_aQ2.copy(B.q).invert());
+      _aQ.copy(B.q).multiply(_aQ2.setFromAxisAngle(yAxis, Math.atan2(_aD.x, _aD.z)));
+      _aS.setScalar(SOL * Math.max(0.0001, pop));
+      _aM.compose(_aP, _aQ, _aS);
+      solBody.setMatrixAt(i, _aM);
+      const sal = THREE.MathUtils.smoothstep(0.075, 0.035, near) * Math.min(1, Math.max(0, a - 0.4) * 3);
+      _sr.makeRotationFromEuler(_se.set(-0.35 * sal, 0, -2.75 * sal));
+      solArm.setMatrixAt(i, _aM2.copy(_aM).multiply(_sh).multiply(_sr));
+    }
+  });
+  solBody.instanceMatrix.needsUpdate = solArm.instanceMatrix.needsUpdate = true;
+}
+
+// chimney smoke drifting up from every village once Christmas has arrived
+const SMOKE_PER = 10;
+const smokeBase = new Float32Array(cities.length * SMOKE_PER * 3), smokeUp = new Float32Array(cities.length * SMOKE_PER * 3);
+const smokePhase = new Float32Array(cities.length * SMOKE_PER), smokeLit = new Float32Array(cities.length * SMOKE_PER).fill(-1);
+cities.forEach((c, ci) => {
+  const t1 = new THREE.Vector3().crossVectors(c.normal, Math.abs(c.normal.y) > 0.95 ? new THREE.Vector3(1, 0, 0) : yAxis).normalize();
+  const t2 = new THREE.Vector3().crossVectors(c.normal, t1);
+  for (let j = 0; j < SMOKE_PER; j++) {
+    const r = 0.0045 + Math.random() * 0.01, a = Math.random() * Math.PI * 2, k = ci * SMOKE_PER + j;
+    const v = c.normal.clone().addScaledVector(t1, Math.cos(a) * r).addScaledVector(t2, Math.sin(a) * r).normalize();
+    smokeBase.set([v.x * 1.0024, v.y * 1.0024, v.z * 1.0024], k * 3); smokeUp.set([v.x, v.y, v.z], k * 3);
+    smokePhase[k] = Math.random();
+  }
+});
+const smokeGeo = new THREE.BufferGeometry();
+smokeGeo.setAttribute("position", new THREE.BufferAttribute(smokeBase, 3));
+smokeGeo.setAttribute("upv", new THREE.BufferAttribute(smokeUp, 3));
+smokeGeo.setAttribute("phase", new THREE.BufferAttribute(smokePhase, 1));
+smokeGeo.setAttribute("lit", new THREE.BufferAttribute(smokeLit, 1));
+const smokeMat = new THREE.ShaderMaterial({
+  uniforms: { time: { value: 0 }, scale: { value: 1 } },
+  vertexShader: `attribute vec3 upv; attribute float phase; attribute float lit; uniform float time; uniform float scale; varying float vA;
+    void main(){ float age = fract(time * 0.12 + phase);
+      vec3 p = position + upv * age * 0.006;
+      vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
+      vA = lit < 0.0 ? 0.0 : (1.0 - age) * smoothstep(0.0, 0.15, age) * smoothstep(0.0, 2.0, time - lit) * 0.5;
+      gl_PointSize = clamp(scale * (0.0008 + age * 0.002) / -mv.z * 900.0, 0.0, 60.0) * step(0.001, vA); }`,
+  fragmentShader: `varying float vA; void main(){ float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.2, d) * vA;
+    gl_FragColor = vec4(vec3(0.62, 0.66, 0.85) * a, a); }`,
+  transparent: true, depthWrite: false
+});
+const smoke = new THREE.Points(smokeGeo, smokeMat); smoke.frustumCulled = false; world.add(smoke);
+
+function setLit(c, on, now) {
+  c.done = on; c.litAt = on ? now : -1;
+  const i0 = cities.indexOf(c) * PER_TOWN;
+  townLit.fill(on ? now : -1, i0, i0 + PER_TOWN);
+  townGeo.attributes.lit.needsUpdate = true;
+  c.pillar.visible = on && ARRIVE === "ring"; c.ring.visible = false;
+  smokeLit.fill(on ? now : -1, cities.indexOf(c) * SMOKE_PER, (cities.indexOf(c) + 1) * SMOKE_PER); smokeGeo.attributes.lit.needsUpdate = true;
+  setVillageLit(c);
+}
+function resetTowns(now) { cities.forEach(c => setLit(c, h >= c.h, now - 100)); }
+const dl = document.getElementById("towns");
+[...cities].sort((a, b) => a.name.localeCompare(b.name)).forEach(c => { const o = document.createElement("option"); o.value = c.name; dl.appendChild(o); });
+
+// ---------- The team: sleigh, Santa and six reindeer, modelled in Blender ----------
+const S = 0.0021;                 // metres in the model -> globe units (stylised, not to scale)
+const ALT = 1.009;                // flight altitude: low enough to look down on the villages
+const rig = new THREE.Group();    // placed on the globe each frame
+const model = new THREE.Group(); model.scale.setScalar(S); rig.add(model);
+team.add(rig);
+const mixers = [];
+const reins = [];               // reins follow the hands as Santa flicks them
+const _ra = new THREE.Vector3(), _rm = new THREE.Vector3();
+const deer = [];
+
+// lighting for the team: cool full-moon key, warm glow from the towns below, the lantern
+const moonLight = new THREE.DirectionalLight(0xc8d4ff, 1.3); team.add(moonLight); team.add(moonLight.target);
+const fillLight = new THREE.HemisphereLight(0x4a58b0, 0x7a4524, 0.6); team.add(fillLight);
+const lanternLight = new THREE.PointLight(0xffb45a, 1.6, 7, 1.6); lanternLight.position.set(0.62, 1.5, -1.75); model.add(lanternLight);
+{
+  // a small night-sky environment so the gold and lacquer have something to reflect
+  const envScene = new THREE.Scene();
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    vertexShader: `varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);} `,
+    fragmentShader: `varying vec3 vP; void main(){ float y = vP.y;
+      vec3 c = mix(vec3(0.5, 0.25, 0.08), vec3(0.02, 0.04, 0.1), smoothstep(-0.6, 0.1, y));
+      c = mix(c, vec3(0.05, 0.08, 0.2), smoothstep(0.1, 0.9, y));
+      c += vec3(2.5, 2.6, 3.0) * smoothstep(0.985, 0.995, dot(vP, normalize(vec3(-0.4, 0.7, 0.5))));
+      gl_FragColor = vec4(c, 1.0); }`
+  }));
+  envScene.add(sky);
+  const pm = new THREE.PMREMGenerator(renderer);
+  team.environment = pm.fromScene(envScene, 0.02).texture;
+}
+
+// colours for the test looks (linear RGB); anything not listed keeps its own colour
+// cloth, fur and skin stay matte; painted wood and ribbon are glossy
+const WOOD_ROUGH = { WhiteFur: 0.85, Skin: 0.6, Cheek: 0.6, Sack: 0.9, Patch: 0.8, Velvet: 0.7, Antler: 0.55, DeerCoat: 0.45 };
+const LOOK_RECOLOR = {
+  wood: { SleighRed: [0.6, 0.02, 0.015], DeerCoat: [0.86, 0.5, 0.22], Harness: [0.05, 0.12, 0.5], Gold: [0.9, 0.55, 0.05], Antler: [0.85, 0.75, 0.5], SantaRed: [0.65, 0.02, 0.015], Sack: [0.72, 0.5, 0.27], Velvet: [0.9, 0.55, 0.05], Ribbon: [0.7, 0.02, 0.02], Patch: [0.04, 0.32, 0.14], Cheek: [0.95, 0.35, 0.3] },
+  ginger: { SleighRed: [0.36, 0.13, 0.035], DeerCoat: [0.62, 0.27, 0.08], Harness: [0.8, 0.03, 0.06], Gold: [0.92, 0.9, 0.86], Antler: [0.92, 0.9, 0.86], Sack: [0.3, 0.11, 0.03], Velvet: [0.05, 0.35, 0.12], DarkWood: [0.25, 0.08, 0.02] },
+  paper: { DeerCoat: [0.45, 0.24, 0.12], SleighRed: [0.6, 0.06, 0.05], SantaRed: [0.65, 0.06, 0.05], Gold: [0.95, 0.75, 0.35], Sack: [0.45, 0.28, 0.12] }
+};
+const toonRamp = new THREE.DataTexture(new Uint8Array([90, 90, 90, 255, 170, 170, 170, 255, 255, 255, 255, 255]), 3, 1);
+toonRamp.minFilter = toonRamp.magFilter = THREE.NearestFilter; toonRamp.needsUpdate = true;
+const celRamp = new THREE.DataTexture(new Uint8Array([100, 100, 100, 255, 255, 255, 255, 255, 255, 255, 255, 255]), 3, 1);   // cel: just shadow and light
+celRamp.minFilter = celRamp.magFilter = THREE.NearestFilter; celRamp.needsUpdate = true;
+const inkMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide,
+  vertexShader: `void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vec3 n = normalize(normalMatrix * normal);
+    mv.xyz += n * ${LOOK === "ginger" ? "0.0055" : LOOK === "paper" ? "0.006" : LOOK === "wood" ? "0.0034" : "0.0035"} * -mv.z;          /* constant on-screen thickness */
+    gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: `void main(){ gl_FragColor = vec4(${LOOK === "ginger" ? "0.97, 0.95, 0.92" : LOOK === "paper" ? "0.96, 0.93, 0.86" : "0.07, 0.05, 0.14"}, 1.0); }`
+});
+// The model ships as glTF JSON with its data embedded as base64. The artifact's security rules block the
+// loader from fetching a data: URL, so decode it here and hand the loader a binary .glb built in memory.
+function loadTeam(onLoad) {
+  manager.itemStart("sleigh.json");
+  fetch("sleigh.json").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(json => {
+    const b64 = json.buffers[0].uri.split(",")[1];
+    const raw = atob(b64), bin = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bin[i] = raw.charCodeAt(i);
+    delete json.buffers[0].uri;
+    const pad4 = n => (n + 3) & ~3;
+    let jsonBytes = new TextEncoder().encode(JSON.stringify(json));
+    const jLen = pad4(jsonBytes.length), bLen = pad4(bin.length);
+    const glb = new ArrayBuffer(12 + 8 + jLen + 8 + bLen), dv = new DataView(glb), u8 = new Uint8Array(glb);
+    dv.setUint32(0, 0x46546C67, true); dv.setUint32(4, 2, true); dv.setUint32(8, glb.byteLength, true);
+    dv.setUint32(12, jLen, true); dv.setUint32(16, 0x4E4F534A, true);
+    u8.fill(0x20, 20, 20 + jLen); u8.set(jsonBytes, 20);
+    const o = 20 + jLen;
+    dv.setUint32(o, bLen, true); dv.setUint32(o + 4, 0x004E4942, true); u8.set(bin, o + 8);
+    new THREE.GLTFLoader().parse(glb, "", gltf => { onLoad(gltf); manager.itemEnd("sleigh.json"); },
+      err => { console.warn("Model failed", err); manager.itemEnd("sleigh.json"); });
+  }).catch(err => { console.warn("Model failed", err); manager.itemEnd("sleigh.json"); });
+}
+loadTeam(gltf => {
+  const root = gltf.scene;
+  const sleighNode = root.getObjectByName("Sleigh");
+  const deerNode = root.getObjectByName("Reindeer");
+  // storybook look: flat painted shading in three tones, with an ink outline around every part
+  const meshes = [];
+  root.traverse(o => { if (o.isMesh) meshes.push(o); });
+  for (const o of meshes) {
+    o.frustumCulled = false;
+    const m = o.material;
+    const glow = m.emissive && m.emissiveIntensity > 1;
+    o.material = new THREE.MeshToonMaterial({
+      name: m.name, color: m.color.clone().multiplyScalar(m.name === "DeerCoat" ? 1.25 : 1.0), map: m.map, vertexColors: m.vertexColors,
+      gradientMap: toonRamp, emissive: glow ? m.emissive : new THREE.Color(0), emissiveIntensity: glow ? 6 : 0
+    });
+    const re = LOOK_RECOLOR[LOOK] && LOOK_RECOLOR[LOOK][m.name];
+    if (re) { o.material.color.setRGB(...re); o.material.map = null; }
+    if (LOOK === "wood" && !glow) {
+      o.material.gradientMap = celRamp;
+      o.material.emissive = o.material.color.clone().multiplyScalar(m.name === "DeerCoat" ? 0.18 : 0.06); o.material.emissiveIntensity = 1;
+    }
+    if (!glow) {
+      const line = new THREE.Mesh(o.geometry, inkMat);
+      line.frustumCulled = false;
+      o.add(line);
+    }
+  }
+  model.add(sleighNode);
+  // Blender exports one clip per animated part; join them into a single gallop
+  // Santa's own parts (hat in the wind, arms on the reins) are named S_*; everything else is the reindeer's gallop
+  const tracks = gltf.animations.flatMap(c => c.tracks);
+  const isSanta = tr => tr.name.startsWith("S_");
+  const clip = tracks.some(tr => !isSanta(tr)) ? new THREE.AnimationClip("Gallop", -1, tracks.filter(tr => !isSanta(tr))) : null;
+  const santaClip = tracks.some(isSanta) ? new THREE.AnimationClip("Santa", -1, tracks.filter(isSanta)) : null;
+  if (santaClip) { const m = new THREE.AnimationMixer(sleighNode); const a = m.clipAction(santaClip); a.play(); a.timeScale = 0.55; mixers.push(m); }
+  deerNode.removeFromParent();
+  const ROWS = 3;
+  for (let r = 0; r < ROWS; r++) for (const x of [-0.78, 0.78]) {
+    const d = deerNode.clone(true);
+    d.position.set(x, 0.15 + r * 0.22, -(4.3 + r * 2.5));
+    d.rotation.set(0, 0, 0);
+    model.add(d); deer.push(d);
+    if (clip) {
+      const m = new THREE.AnimationMixer(d);
+      const a = m.clipAction(clip); a.play();
+      a.time = (r * 0.21 + (x > 0 ? 0.09 : 0)) % clip.duration;
+      a.timeScale = 1.05 + Math.random() * 0.08;
+      mixers.push(m);
+    }
+  }
+  // reins from Santa's hands to each pair's collar
+  const reinMat = new THREE.LineBasicMaterial({ color: new THREE.Color(1.2, 0.8, 0.35) });
+  const hands = { L: sleighNode.getObjectByName("S_MittenL"), R: sleighNode.getObjectByName("S_MittenR") };
+  for (const d of deer) {
+    const b = d.position.clone().add(new THREE.Vector3(-Math.sign(d.position.x) * 0.1, 1.45, 0.55));
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([b, b, b]), reinMat);
+    line.frustumCulled = false;
+    model.add(line);
+    reins.push({ line, b, hand: d.position.x < 0 ? hands.L : hands.R, side: Math.sign(d.position.x) });
+  }
+});
+
+// sparkle trail streaming from the runners
+const TRAIL = 400;
+const trailPos = new Float32Array(TRAIL * 3), trailAge = new Float32Array(TRAIL).fill(1);
+const trailGeo = new THREE.BufferGeometry();
+trailGeo.setAttribute("position", new THREE.BufferAttribute(trailPos, 3));
+trailGeo.setAttribute("age", new THREE.BufferAttribute(trailAge, 1));
+const trail = new THREE.Points(trailGeo, new THREE.ShaderMaterial({
+  uniforms: { tex: { value: glowTex }, scale: { value: 1 } },
+  vertexShader: `attribute float age; varying float vA; uniform float scale;
+    void main(){ vA = age; vec4 mv = modelViewMatrix*vec4(position,1.0); gl_Position = projectionMatrix*mv;
+      gl_PointSize = clamp(scale * (1.0 - age) * 0.0011 / -mv.z * 900.0, 0.0, 18.0); }`,
+  fragmentShader: `uniform sampler2D tex; varying float vA; void main(){ vec4 t = texture2D(tex, gl_PointCoord);
+    gl_FragColor = vec4(t.rgb * vec3(1.3, 0.95, 0.6) * (1.0 - vA) * 0.8, t.a * (1.0 - vA)); }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+}));
+trail.frustumCulled = false; team.add(trail); team.add(snowfall);
+let trailHead = 0, trailTimer = 0;
+
+// ---------- Flight path ----------
+let sLat = -36, sLatVel = 0, tgt = null;
+// pick the next town to fly over: soon, and not too far north or south of where the sleigh is now
+function pickTarget(hh, lat) {
+  let best = null, bestCost = Infinity;
+  for (const c of cities) {
+    const dh = c.h - hh;
+    if (dh < 0.03 || dh > 1.6) continue;
+    const need = Math.abs(c.lat - lat) / dh;           // degrees per hour of sideways flying it would take
+    if (need > 70) continue;
+    const cost = dh + Math.abs(c.lat - lat) / 50;
+    if (cost < bestCost) { bestCost = cost; best = c; }
+  }
+  return best;
+}
+function targetLat(hh) {
+  let wsum = 0, lsum = 0;
+  for (const c of cities) {
+    const dh = c.h - hh;
+    if (dh < -0.3 || dh > 1.6) continue;
+    const w = Math.exp(-Math.pow((dh - 0.35) / 0.5, 2));
+    wsum += w; lsum += w * c.lat;
+  }
+  return wsum > 0.02 ? lsum / wsum : 30;
+}
+const sleighPos = (hh, lat) => toVec(lat, wrapLon((24 - hh) * 15), ALT);
+
+// ---------- Camera modes ----------
+let mode = "side";
+const orbit = { az: 1.5, el: 0.3, dist: innerWidth < innerHeight ? 0.068 : 0.048, userAt: -99 };   // side view around the team
+const camTarget = new THREE.Vector3(), camWanted = new THREE.Vector3(), lookWanted = new THREE.Vector3();
+const btns = { side: document.getElementById("viewSide"), chase: document.getElementById("viewChase"), globe: document.getElementById("viewGlobe") };
+let first = true, globeLon = 0;
+function setMode(m) {
+  mode = m;
+  for (const k in btns) btns[k].setAttribute("aria-pressed", k === m);
+  controls.enabled = m === "globe";
+  if (m === "globe") {
+    const portrait = innerWidth < innerHeight;
+    camera.position.copy(toVec(24, wrapLon((24 - h) * 15 + 32), portrait ? 5.2 : 3.8));
+    camera.up.set(0, 1, 0); controls.target.set(0, portrait ? -0.32 : -0.16, 0); controls.update();
+    globeLon = (24 - h) * 15;
+  } else first = true;
+  document.getElementById("hint").classList.toggle("gone", m !== "side");
+}
+btns.side.onclick = () => setMode("side");
+btns.chase.onclick = () => setMode("chase");
+btns.globe.onclick = () => setMode("globe");
+
+// drag to circle the sleigh, wheel or pinch to zoom
+const pointers = new Map(); let pinch0 = 0, dist0 = 0;
+canvas.addEventListener("pointerdown", e => { if (mode !== "side") return; canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); dist0 = orbit.dist; } });
+canvas.addEventListener("pointermove", e => {
+  if (mode !== "side" || !pointers.has(e.pointerId)) return;
+  const p = pointers.get(e.pointerId);
+  if (pointers.size === 1) {
+    orbit.az -= (e.clientX - p.x) * 0.006;
+    orbit.el = THREE.MathUtils.clamp(orbit.el + (e.clientY - p.y) * 0.004, 0.02, 1.2);
+  }
+  p.x = e.clientX; p.y = e.clientY;
+  if (pointers.size === 2) { const [a, b] = [...pointers.values()]; orbit.dist = THREE.MathUtils.clamp(dist0 * pinch0 / Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), 0.022, 0.25); }
+  orbit.userAt = clock.elapsedTime;
+  document.getElementById("hint").classList.add("gone");
+});
+const endPtr = e => pointers.delete(e.pointerId);
+canvas.addEventListener("pointerup", endPtr); canvas.addEventListener("pointercancel", endPtr);
+canvas.addEventListener("wheel", e => { if (mode !== "side") return; e.preventDefault(); orbit.dist = THREE.MathUtils.clamp(orbit.dist * Math.exp(e.deltaY * 0.001), 0.022, 0.25); orbit.userAt = clock.elapsedTime; }, { passive: false });
+
+const playBtn = document.getElementById("play");
+playBtn.onclick = () => { playing = !playing; playBtn.textContent = playing ? "❚❚" : "▶"; playBtn.setAttribute("aria-label", playing ? "Pause" : "Play"); };
+const speedBtn = document.getElementById("speed");
+speedBtn.onclick = () => { speedIdx = (speedIdx + 1) % SPEEDS.length; speedBtn.textContent = SPEED_LABELS[speedIdx]; };
+
+// ---------- Find your town ----------
+const resultEl = document.getElementById("result");
+let focusCity = null;
+const fmtH = hh => {
+  const day = hh >= 24 ? 25 : 24, x = ((hh % 24) + 24) % 24;
+  const hr = Math.floor(x), mn = Math.floor((x - hr) * 60);
+  return `Dec ${day} · ${String(hr).padStart(2, "0")}:${String(mn).padStart(2, "0")}`;
+};
+let myTown = null;
+function jumpTo(c) {
+  h = Math.max(H_START, c.h - 0.15);
+  resetTowns(clock.elapsedTime);
+  sLat = c.lat; sLatVel = 0; tgt = c; trailAge.fill(1);
+  if (!playing) playBtn.click();
+  if (mode === "globe") setMode("side");
+}
+function setTown(c) {
+  myTown = focusCity = c;
+  try { c ? localStorage.setItem("midnight-town", c.name) : localStorage.removeItem("midnight-town"); } catch (e) {}
+  resultEl.classList.toggle("set", !!c);
+  townStatus(true);
+}
+// the line under the search box: when Santa reaches your town, in watching time and in UTC
+let lastStatus = "";
+function townStatus(force) {
+  const c = myTown;
+  if (!c) { if (force) resultEl.textContent = "Add your town to see when Santa gets there."; return; }
+  const left = c.h - h;
+  let msg;
+  if (left <= 0 && left > -0.25) msg = `Merry Christmas, <b>${c.name}</b>! Santa has been.`;
+  else msg = `Santa reaches <b>${c.name}</b> at ${fmtH(c.h).split(" · ")[1]} UTC, about <b>${fmtWait(secondsUntil(c.h))}</b> from now${playing ? "" : " (paused)"}. <button type="button" class="skip" id="skip">Skip ahead</button>`;
+  if (msg !== lastStatus || force) { lastStatus = msg; resultEl.innerHTML = msg; const b = document.getElementById("skip"); if (b) b.onclick = () => jumpTo(c); }
+}
+document.getElementById("find").addEventListener("submit", e => {
+  e.preventDefault();
+  const raw = document.getElementById("town").value.trim(), q = raw.toLowerCase();
+  if (!q) { resultEl.textContent = "Type a town name, then press Add."; return; }
+  const c = cities.find(c => c.name.toLowerCase() === q) || cities.find(c => c.name.toLowerCase().startsWith(q)) || cities.find(c => c.name.toLowerCase().includes(q));
+  if (!c) { resultEl.textContent = `${raw} isn't on this map yet. Try a nearby big city from the list.`; return; }
+  document.getElementById("town").value = c.name;
+  setTown(c);
+});
+
+// ---------- HUD ----------
+const clockEl = document.getElementById("clock"), lonEl = document.getElementById("lon"), nextEl = document.getElementById("next"), countEl = document.getElementById("count");
+function hud() {
+  clockEl.textContent = fmtH(h);
+  const L = wrapLon((24 - h) * 15);
+  lonEl.innerHTML = `<span class="dim">midnight at</span> ${Math.abs(L).toFixed(1)}°${L >= 0 ? "E" : "W"}`;
+  const nxt = tgt && tgt.h > h ? tgt : cities.find(c => c.h > h);
+  nextEl.textContent = nxt && h < H_END - 0.4 ? nxt.name : "Home to the North Pole";
+  countEl.innerHTML = nxt && h < H_END - 0.4 ? `<span class="dim">in</span> ${fmtWait(secondsUntil(nxt.h))}` : "";
+  townStatus(false);
+}
+
+// ---------- Loop ----------
+const clock = new THREE.Clock();
+const tmp = new THREE.Vector3(), fwd = new THREE.Vector3(), up = new THREE.Vector3(), right = new THREE.Vector3(), proj = new THREE.Vector3();
+const basis = new THREE.Matrix4();
+let hudT = 0;
+
+function frame() {
+  const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+  const dh = playing ? SPEEDS[speedIdx] * paceAt(h) * dt : 0;
+  h += dh;
+  if (h > H_END) { h = H_START; resetTowns(t); sLat = targetLat(h); tgt = null; trailAge.fill(1); }
+
+  // sun at the December solstice (subsolar point 23.44°S); full moon opposite it
+  sunDir.copy(toVec(-23.44, wrapLon((12 - h) * 15))).normalize();
+  moonDir.copy(toVec(21, wrapLon((24 - h) * 15 + 8))).normalize();
+  moon.position.copy(moonDir).multiplyScalar(60);
+  moonLight.position.copy(moonDir).multiplyScalar(5);
+  lineGroup.rotation.y = THREE.MathUtils.degToRad(wrapLon((24 - h) * 15));
+  lineGroup.visible = false;   // drawn on the ground by the Earth shader instead
+  const shift = (t * 0.0012) % 1;
+  earthMat.uniforms.cloudShift.value = cloudMat.uniforms.cloudShift.value = shift;
+
+  // fly over one town at a time, arriving just as its midnight does
+  if (!tgt || h > tgt.h + 0.01) tgt = pickTarget(h, sLat);
+  const want = tgt ? THREE.MathUtils.clamp((tgt.lat - sLat) / Math.max(tgt.h - h, 0.04), -70, 70) : (targetLat(h) - sLat) * 1.5;
+  sLatVel += (want - sLatVel) * Math.min(1, dh * 8);
+  sLat = THREE.MathUtils.clamp(sLat + sLatVel * dh, -60, 70);
+
+  const p = sleighPos(h, sLat);
+  p.setLength(ALT + Math.sin(t * 1.3) * 0.00035);
+  up.copy(p).normalize();
+  fwd.copy(sleighPos(h + 0.05, sLat + sLatVel * 0.05)).sub(sleighPos(h, sLat));
+  fwd.addScaledVector(up, -fwd.dot(up)).normalize();
+  right.crossVectors(fwd, up).normalize();
+  rig.position.copy(p);
+  basis.makeBasis(right, up, tmp.copy(fwd).negate());
+  rig.quaternion.setFromRotationMatrix(basis);
+  model.rotation.z = THREE.MathUtils.clamp(-sLatVel * 0.006, -0.3, 0.3);
+  model.rotation.x = Math.sin(t * 0.9) * 0.025;
+  mixers.forEach(m => m.update(dt));
+  if (reins.length) {
+    model.updateMatrixWorld();
+    for (const r of reins) {
+      if (r.hand) { r.hand.getWorldPosition(_ra); model.worldToLocal(_ra); } else _ra.set(r.side * 0.28, 1.65, -0.1);
+      _rm.copy(_ra).lerp(r.b, 0.5); _rm.y -= 0.15;
+      const pa = r.line.geometry.attributes.position;
+      pa.setXYZ(0, _ra.x, _ra.y, _ra.z); pa.setXYZ(1, _rm.x, _rm.y, _rm.z); pa.setXYZ(2, r.b.x, r.b.y, r.b.z); pa.needsUpdate = true;
+    }
+  }
+
+  rig.updateMatrixWorld(true);
+  snowMat.uniforms.centre.value.copy(p).addScaledVector(up, 0.006);
+  snowMat.uniforms.ax.value.copy(right); snowMat.uniforms.ay.value.copy(up); snowMat.uniforms.az.value.copy(fwd);
+  snowMat.uniforms.scale.value = renderer.getPixelRatio() * innerHeight / 900;
+  snowMat.uniforms.amt.value += ((mode === "globe" || reduced ? 0 : 1) - snowMat.uniforms.amt.value) * Math.min(1, dt * 3);
+  // trail from the runners
+  trailTimer += dt;
+  for (let i = 0; i < TRAIL; i++) trailAge[i] = Math.min(1, trailAge[i] + dt / 2.6);
+  if (trailTimer > 0.01) {
+    trailTimer = 0;
+    for (const side of [-1, 1]) {
+      tmp.set(side * 0.52, 0.1, 1.55).applyMatrix4(model.matrixWorld);
+      tmp.addScaledVector(up, (Math.random() - 0.5) * 0.0004).addScaledVector(right, (Math.random() - 0.5) * 0.0004);
+      trailPos.set([tmp.x, tmp.y, tmp.z], trailHead * 3); trailAge[trailHead] = 0; trailHead = (trailHead + 1) % TRAIL;
+    }
+  }
+  trailGeo.attributes.position.needsUpdate = true; trailGeo.attributes.age.needsUpdate = true;
+  trail.material.uniforms.scale.value = renderer.getPixelRatio() * innerHeight / 900;
+
+  // toss presents while passing over the town whose midnight it is
+  giftTimer += dt;
+  if (tgt && mode !== "globe" && playing && Math.abs(tgt.h - h) < 0.045 && rig.position.distanceTo(tgt.pos) < 0.05 && giftTimer > 0.28) {
+    giftTimer = 0;
+    tossGift(tmp.set((Math.random() - 0.5) * 0.4, 1.0, 1.9).applyMatrix4(model.matrixWorld), tgt);
+  }
+  updateGifts(dt);
+  santaDot.visible = mode === "globe";
+  if (santaDot.visible) { santaDot.geometry.attributes.position.array.set([rig.position.x, rig.position.y, rig.position.z]); santaDot.geometry.attributes.position.needsUpdate = true; }
+  popMat.uniforms.scale.value = renderer.getPixelRatio() * innerHeight / 900;
+
+  // towns light up as midnight arrives
+  townMat.uniforms.time.value = earthMat.uniforms.time.value = smokeMat.uniforms.time.value = t;
+  smokeMat.uniforms.scale.value = renderer.getPixelRatio() * innerHeight / 900;
+  villageMat.uniforms.time.value = snowMat.uniforms.time.value = starMat.uniforms.time.value = t;
+  villageMat.uniforms.sleigh.value.copy(rig.position);
+  earthMat.uniforms.midLon.value = THREE.MathUtils.degToRad(wrapLon((24 - h) * 15));
+  townMat.uniforms.scale.value = renderer.getPixelRatio() * innerHeight / 900;
+  for (const c of cities) {
+    if (!c.done && h >= c.h) { setLit(c, true, t); if (ARRIVE === "bubbles") cheerTown(c); }
+    if (!c.done || ARRIVE !== "ring") continue;
+    const age = t - c.litAt;
+    const rise = 1 - Math.exp(-age * 4), settle = Math.exp(-age * 0.8);
+    c.pillar.scale.set(0.0007 + 0.0009 * settle, (0.004 + 0.02 * settle) * rise, 0.0007 + 0.0009 * settle);
+    c.pillar.material.uniforms.amt.value = 0.25 + 0.9 * settle;
+    if (age < 2.4) {
+      c.ring.visible = true;
+      const e = age / 2.4;
+      c.ring.scale.setScalar(0.004 + 0.05 * (1 - Math.pow(1 - e, 3)));
+      c.ring.material.uniforms.amt.value = (1 - e) * (1 - e) * 1.2;
+    } else if (c.ring.visible) c.ring.visible = false;
+  }
+
+  if (ARRIVE === "lanterns") updateLanterns(t);
+  if (ARRIVE === "bubbles") updateBubbles(t);
+  if (ARRIVE === "soldiers") updateSoldiers(t);
+
+  // camera
+  const ease = reduced ? 1 : 1 - Math.exp(-dt * 3);
+  if (mode === "side") {
+    if (t - orbit.userAt > 6 && !reduced) orbit.az += (1.45 + Math.sin(t * 0.06) * 0.5 - orbit.az) * dt * 0.15;   // slow drift when left alone
+    const centre = tmp.copy(p).addScaledVector(fwd, 0.0042).addScaledVector(up, 0.0024);
+    const ce = Math.cos(orbit.el), se = Math.sin(orbit.el);
+    camWanted.copy(centre)
+      .addScaledVector(right, Math.sin(orbit.az) * ce * orbit.dist)
+      .addScaledVector(fwd, Math.cos(orbit.az) * ce * orbit.dist)
+      .addScaledVector(up, se * orbit.dist);
+    lookWanted.copy(centre).addScaledVector(up, -orbit.dist * 0.2);
+    if (camWanted.length() < 1.0035) camWanted.setLength(1.0035);       // never dip under the ground
+  } else if (mode === "chase") {
+    camWanted.copy(p).addScaledVector(fwd, -0.03).addScaledVector(up, 0.012).addScaledVector(right, 0.004);
+    lookWanted.copy(p).addScaledVector(fwd, 0.03).addScaledVector(up, -0.009);
+  }
+  if (mode !== "globe") {
+    if (first) { camera.position.copy(camWanted); camTarget.copy(lookWanted); first = false; }
+    camera.position.lerp(camWanted, mode === "side" ? 1 - Math.exp(-dt * 8) : ease);
+    camTarget.lerp(lookWanted, mode === "side" ? 1 - Math.exp(-dt * 8) : ease);
+    camera.up.copy(up); camera.lookAt(camTarget);
+  } else {
+    const L = (24 - h) * 15, d = THREE.MathUtils.degToRad(L - globeLon); globeLon = L;
+    if (Math.abs(d) < 1) { camera.position.sub(controls.target).applyAxisAngle(yAxis, d).add(controls.target); }
+    controls.update();
+  }
+  camera.updateMatrixWorld();
+  teamCam.position.copy(camera.position); teamCam.quaternion.copy(camera.quaternion); teamCam.updateMatrixWorld();
+
+  // hide the team when the Earth is between it and the camera (whole-world view)
+  const toTeam = tmp.copy(rig.position).sub(camera.position);
+  const L2 = toTeam.length(); toTeam.divideScalar(L2);
+  const b = camera.position.dot(toTeam), cc = camera.position.lengthSq() - 1;
+  const disc = b * b - cc;
+  team.visible = !(disc > 0 && -b - Math.sqrt(disc) > 0 && -b - Math.sqrt(disc) < L2);
+  teamPass.enabled = team.visible;
+
+  // floating labels for the nearest towns
+  const near = mode === "globe" ? 2.6 : 0.35;
+  tagsEl.classList.toggle("ground", mode !== "globe");
+  const shown = [];
+  for (const c of cities) {
+    c._d = camera.position.distanceTo(c.pos);
+    const facing = c.normal.dot(proj.copy(camera.position).sub(c.pos).normalize()) > 0.04;
+    if (facing && c._d < near) shown.push(c); else c.tag.classList.remove("show");
+  }
+  shown.sort((a, b) => (b === tgt) - (a === tgt) || a._d - b._d);   // the town the sleigh is heading for always gets its label
+  proj.copy(rig.position).project(camera);
+  const rigX = (proj.x * 0.5 + 0.5) * innerWidth, rigY = (-proj.y * 0.5 + 0.5) * innerHeight;
+  const limit = mode === "globe" ? 14 : 6;
+  const placed = [];
+  const onTeam = (x, y) => mode !== "globe" && team.visible && Math.abs(x - rigX) < 380 && y > rigY - 170 && y < rigY + 70;   // keep names off the sleigh and reindeer
+  shown.forEach((c, i) => {
+    proj.copy(c.pos).project(camera);
+    const onScreen = i < limit && proj.z < 1 && Math.abs(proj.x) < 1.02 && Math.abs(proj.y) < 0.9;
+    c.tag.classList.toggle("show", onScreen);
+    if (!onScreen) return;
+    const x = (proj.x * 0.5 + 0.5) * innerWidth, y = (-proj.y * 0.5 + 0.5) * innerHeight;
+    // skip a label that would sit on top of a nearer one
+    if (onTeam(x, y) || placed.some(p => Math.abs(p[0] - x) < (mode === "globe" ? 120 : 150) && Math.abs(p[1] - y) < 40)) { c.tag.classList.remove("show"); return; }
+    placed.push([x, y]);
+    const fade = mode === "globe" ? 1 : THREE.MathUtils.clamp((near - c._d) / 0.15, 0, 1);
+    c.tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    c.tag.style.setProperty("--o", fade.toFixed(2));
+    c.tag.classList.toggle("done", c.done);
+    c.tag.classList.toggle("focus", c === focusCity);
+    const left = c.h - h;
+    c.tagWhen.textContent = c.done ? "Merry Christmas" : left < 1 ? `midnight in ${Math.max(1, Math.round(left * 60))} min` : `midnight ${fmtH(c.h).split(" · ")[1]} UTC`;
+  });
+
+  composer.render(dt);
+  hudT += dt; if (hudT > 0.1) { hudT = 0; hud(); }
+  requestAnimationFrame(frame);
+}
+sLat = (cities.find(c => c.h > h) || cities[0]).lat;
+resetTowns(0);
+try { const saved = cities.find(c => c.name === localStorage.getItem("midnight-town")); if (saved) { document.getElementById("town").value = saved.name; setTown(saved); } } catch (e) {}
+hud();
+const slug = n => n.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+function fromHash() {
+  const k = location.hash.slice(1).toLowerCase();
+  if (!k) return;
+  if (k === "globe") return setMode("globe");
+  if (k === "behind") return setMode("chase");
+  if (k === "side") return setMode("side");
+  const c = cities.find(c => slug(c.name) === k);
+  if (c) { document.getElementById("town").value = c.name; setTown(c); jumpTo(c); }
+}
+addEventListener("hashchange", fromHash); fromHash();
+requestAnimationFrame(frame);
+})();
+</script>
+
+</html>
