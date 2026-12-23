@@ -69,6 +69,12 @@ button { cursor: pointer; white-space: nowrap; }
 button:hover { background: rgba(255,255,255,0.12); }
 button[aria-pressed="true"] { background: var(--candle); color: #1c1205; border-color: var(--candle); }
 button.go { background: var(--holly); border-color: var(--holly); }
+#live { display: inline-flex; align-items: center; gap: 6px; }
+#live .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+#live[aria-pressed="true"] .dot { background: #e2483d; box-shadow: 0 0 0 0 rgba(226,72,61,0.6); animation: livePulse 1.6s infinite; }
+@keyframes livePulse { 0% { box-shadow: 0 0 0 0 rgba(226,72,61,0.6); } 70% { box-shadow: 0 0 0 7px rgba(226,72,61,0); } 100% { box-shadow: 0 0 0 0 rgba(226,72,61,0); } }
+@media (prefers-reduced-motion: reduce) { #live[aria-pressed="true"] .dot { animation: none; } }
+button:disabled { opacity: 0.4; cursor: default; }
 button.go:hover { filter: brightness(1.1); }
 input { flex: 1 1 0; width: 0; min-width: 0; }
 .search form > button { flex: none; }
@@ -147,7 +153,7 @@ input::placeholder { color: var(--muted); }
   button, input { font-size: 16px; padding: 8px 10px; min-height: 38px; }  /* 16px stops iOS zooming into the field */
   .picks button.pick { font-size: 12.5px; padding: 5px 11px; min-height: 0; }
   .views button { padding: 8px 11px; font-size: 14px; }
-  #play, #speed { font-size: 14px; }
+  #play, #speed, #live { font-size: 14px; }
   .go { font-size: 14px !important; }
   .long { display: none; }
   .views .short { display: inline; }
@@ -184,6 +190,7 @@ input::placeholder { color: var(--muted); }
     <span class="value" id="count"></span>
   </div>
   <div class="cell controls" role="group" aria-label="Playback and view">
+    <button id="live" type="button" aria-pressed="false" title="Follow the real clock on Christmas Eve"><span class="dot" aria-hidden="true"></span>Live</button>
     <button id="play" type="button" aria-label="Pause">❚❚</button>
     <button id="speed" type="button" title="Change speed">4×</button>
     <div class="views" role="group" aria-label="Camera">
@@ -268,10 +275,23 @@ const watchAt = hh => { const i = (hh - H_START) / ETA_STEP, k = Math.max(0, Mat
 const TRIP_SECONDS = watchAt(H_END);
 // seconds of watching from now until Santa reaches hour hh (wrapping round to the next trip if it's passed)
 function secondsUntil(hh) {
+  if (live) return Math.max(0, (hh - liveH()) * 3600);        // real seconds
   let s = watchAt(hh) - watchAt(h);
   if (s < 0) s += TRIP_SECONDS;
   return s * SPEEDS[0] / SPEEDS[speedIdx];
 }
+// ---------- Live: follow the real clock ----------
+// The trip runs from Dec 24 11:51 UTC to Dec 25 12:36 UTC. Live mode puts Santa where real midnight is right now.
+function eveUTC() {
+  const now = new Date(), y = now.getUTCFullYear();
+  const e = Date.UTC(y, 11, 24);
+  return Date.now() > e + H_END * 3.6e6 ? Date.UTC(y + 1, 11, 24) : e;      // after Christmas: next year's trip
+}
+const liveH = () => (Date.now() - eveUTC()) / 3.6e6;
+const liveOn = () => { const x = liveH(); return x >= H_START && x <= H_END; };
+let live = false, liveArmed = false;
+const localTime = hh => new Date(eveUTC() + hh * 3.6e6).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const localDay = hh => new Date(eveUTC() + hh * 3.6e6).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 const fmtWait = s => s < 50 ? `${Math.max(1, Math.round(s / 10) * 10)} sec` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} hr ${Math.round((s % 3600) / 60)} min`;
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -1995,8 +2015,27 @@ canvas.addEventListener("pointerup", endPtr); canvas.addEventListener("pointerca
 canvas.addEventListener("wheel", e => { if (mode !== "side") return; e.preventDefault(); orbit.dist = THREE.MathUtils.clamp(orbit.dist * Math.exp(e.deltaY * 0.001), 0.022, 0.25); orbit.userAt = clock.elapsedTime; }, { passive: false });
 
 const playBtn = document.getElementById("play");
-playBtn.onclick = () => { playing = !playing; playBtn.textContent = playing ? "❚❚" : "▶"; playBtn.setAttribute("aria-label", playing ? "Pause" : "Play"); };
+playBtn.onclick = () => { if (live) setLive(false); playing = !playing; playBtn.textContent = playing ? "❚❚" : "▶"; playBtn.setAttribute("aria-label", playing ? "Pause" : "Play"); };
 const speedBtn = document.getElementById("speed");
+const liveBtn = document.getElementById("live");
+function setLive(on) {
+  live = on; liveBtn.setAttribute("aria-pressed", on ? "true" : "false");
+  speedBtn.disabled = on;
+  if (on) {
+    h = Math.max(H_START, liveH()); resetTowns(clock.elapsedTime); sLat = targetLat(h); sLatVel = 0; tgt = null; trailAge.fill(1);
+    if (!playing) { playing = true; playBtn.textContent = "❚❚"; playBtn.setAttribute("aria-label", "Pause"); }
+  }
+  lastStatus = ""; hud();
+}
+liveBtn.onclick = () => {
+  if (live) { setLive(false); return; }
+  if (liveOn()) { liveArmed = false; setLive(true); return; }
+  // not Christmas Eve yet: say when, and switch over by itself if the page is still open
+  liveArmed = true;
+  resultEl.classList.add("set");
+  resultEl.innerHTML = `Santa sets off on <b>${localDay(H_START)}</b> at <b>${localTime(H_START)}</b> your time, in <b>${fmtWait((H_START - liveH()) * 3600)}</b>. Live will start by itself then; until then, here's the replay.`;
+  lastStatus = "armed";
+};
 speedBtn.onclick = () => { speedIdx = (speedIdx + 1) % SPEEDS.length; speedBtn.textContent = SPEED_LABELS[speedIdx]; };
 
 // ---------- Find your town ----------
@@ -2009,6 +2048,7 @@ const fmtH = hh => {
 };
 let myTown = null;
 function jumpTo(c) {
+  if (live) setLive(false);
   h = Math.max(H_START, c.h - 0.15);
   resetTowns(clock.elapsedTime);
   sLat = c.lat; sLatVel = 0; tgt = c; trailAge.fill(1);
@@ -2029,7 +2069,10 @@ function townStatus(force) {
   const left = c.h - h;
   let msg;
   if (left <= 0 && left > -0.25) msg = `Merry Christmas, <b>${c.name}</b>! Santa has been.`;
+  else if (live && left < 0) msg = `Santa has already been to <b>${c.name}</b> this year. Merry Christmas!`;
+  else if (live) msg = `Santa reaches <b>${c.name}</b> at <b>${localTime(c.h)}</b> your time (${localDay(c.h)}), in <b>${fmtWait(secondsUntil(c.h))}</b>. <button type="button" class="skip" id="skip">Watch replay</button>`;
   else msg = `Santa reaches <b>${c.name}</b> at ${fmtH(c.h).split(" · ")[1]} UTC, about <b>${fmtWait(secondsUntil(c.h))}</b> from now${playing ? "" : " (paused)"}. <button type="button" class="skip" id="skip">Skip ahead</button>`;
+  if (lastStatus === "armed" && !force) return;
   if (msg !== lastStatus || force) { lastStatus = msg; resultEl.innerHTML = msg; const b = document.getElementById("skip"); if (b) b.onclick = () => jumpTo(c); }
 }
 document.getElementById("find").addEventListener("submit", e => {
@@ -2065,6 +2108,7 @@ setInterval(renderPicks, 2000);
 // ---------- HUD ----------
 const clockEl = document.getElementById("clock"), lonEl = document.getElementById("lon"), nextEl = document.getElementById("next"), countEl = document.getElementById("count");
 function hud() {
+  if (!live && liveArmed && liveOn()) { liveArmed = false; setLive(true); }
   clockEl.textContent = fmtH(h);
   const L = wrapLon((24 - h) * 15);
   lonEl.innerHTML = `<span class="dim">midnight at</span> ${Math.abs(L).toFixed(1)}°${L >= 0 ? "E" : "W"}`;
@@ -2082,8 +2126,9 @@ let hudT = 0;
 
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
-  const dh = playing ? SPEEDS[speedIdx] * paceAt(h) * dt : 0;
+  const dh = live ? 0 : playing ? SPEEDS[speedIdx] * paceAt(h) * dt : 0;
   h += dh;
+  if (live) { const x = liveH(); if (x > H_END) { setLive(false); resultEl.classList.add("set"); resultEl.innerHTML = "Santa has finished for this year and is heading home. Here's the replay."; } else h = Math.max(H_START, x); }
   if (h > H_END) { h = H_START; resetTowns(t); sLat = targetLat(h); tgt = null; trailAge.fill(1); }
 
   // sun at the December solstice (subsolar point 23.44°S); full moon opposite it
@@ -2264,6 +2309,7 @@ function frame() {
 sLat = (cities.find(c => c.h > h) || cities[0]).lat;
 resetTowns(0);
 try { const saved = cities.find(c => c.name === localStorage.getItem("midnight-town")); if (saved) { document.getElementById("town").value = saved.name; setTown(saved); } } catch (e) {}
+if (liveOn()) setLive(true);   // on Christmas Eve, open live (a town link in the address still jumps to that town)
 hud();
 renderPicks();
 const slug = n => n.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
