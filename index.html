@@ -398,6 +398,19 @@ const nightTex = tex("night-4k.jpg", false);   // only used as a mask for where 
 const cloudTex = tex(phone ? "clouds-2k.jpg" : "clouds.jpg", false);
 const moonTex = tex("moon.jpg");
 const landTex = tex("land-2k.png", false);    // 1 on land, 0 at sea
+const topoTex = tex("earth-topology.png", false);   // relief: 0 at sea level, 1 at the highest peaks
+// Terrain is raised for real, and exaggerated so mountains read at the toy scale of the villages (Everest ~ 0.004)
+const H_SCALE = 0.004;
+let topoData = null, topoW = 0, topoH = 0;
+function heightAt(v) {          // v: any vector from the centre; returns the raise above radius 1 at that spot
+  if (!topoData) return 0;
+  const n = v.clone().normalize(), lat = Math.asin(n.y), lon = Math.atan2(-n.z, n.x);
+  const fx = ((lon / Math.PI + 1) / 2) * topoW - 0.5, fy = ((0.5 - lat / Math.PI)) * topoH - 0.5;
+  const x0 = Math.floor(fx), y0 = Math.max(0, Math.min(topoH - 2, Math.floor(fy))), tx = fx - x0, ty = Math.min(1, Math.max(0, fy - y0));
+  const g = (x, y) => topoData[(y * topoW + ((x % topoW) + topoW) % topoW) * 4] / 255;
+  const top = g(x0, y0) * (1 - tx) + g(x0 + 1, y0) * tx, bot = g(x0, y0 + 1) * (1 - tx) + g(x0 + 1, y0 + 1) * tx;
+  return (top * (1 - ty) + bot * ty) * H_SCALE;
+}
 
 // ---------- Sky: storybook stars, each twinkling on its own beat ----------
 const starMat = new THREE.ShaderMaterial({
@@ -439,14 +452,17 @@ const earthMat = new THREE.ShaderMaterial({
   uniforms: {
     storyMap: { value: storyTex }, nightMap: { value: nightTex }, cloudMap: { value: cloudTex }, landMap: { value: landTex },
     sunDir: { value: sunDir }, moonDir: { value: moonDir }, camPos: { value: camera.position }, cloudShift: { value: 0 }, time: { value: 0 },
-    midLon: { value: 0 }, pathAmt: { value: 1 }
+    midLon: { value: 0 }, pathAmt: { value: 1 }, topoMap: { value: topoTex }, hScale: { value: H_SCALE }
   },
   vertexShader: `
+    uniform sampler2D topoMap; uniform float hScale;
     varying vec2 vUv; varying vec3 vN; varying vec3 vP;
-    void main(){ vUv = uv; vN = normalize(normal); vP = position;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    void main(){ vUv = uv; vN = normalize(normal);
+      vec3 p = position * (1.0 + texture2D(topoMap, uv).r * hScale);     // real relief, raised
+      vP = p;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`,
   fragmentShader: `
-    uniform sampler2D storyMap, nightMap, cloudMap, landMap;
+    uniform sampler2D storyMap, nightMap, cloudMap, landMap, topoMap;
     uniform vec3 sunDir, moonDir, camPos; uniform float cloudShift, time, midLon, pathAmt;
     varying vec2 vUv; varying vec3 vN; varying vec3 vP;
     float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -548,6 +564,19 @@ const earthMat = new THREE.ShaderMaterial({
         map = mix(map, map + vec3(0.14, 0.17, 0.24), (1.0 - smoothstep(cw, cw * 3.0, abs(landRaw - 0.5))) * landM * 0.5 * near);
       }
 
+      // hills and mountains: shade the relief from its slope, light from the upper left like a painted map
+      {
+        vec2 te = vec2(1.0 / 2048.0, 1.0 / 1024.0) * mix(2.0, 1.0, near);
+        float hx = texture2D(topoMap, vUv + vec2(te.x, 0.0)).r - texture2D(topoMap, vUv - vec2(te.x, 0.0)).r;
+        float hy = texture2D(topoMap, vUv + vec2(0.0, te.y)).r - texture2D(topoMap, vUv - vec2(0.0, te.y)).r;
+        float hc = texture2D(topoMap, vUv).r;
+        float slopeLight = clamp((-hx + hy) * mix(9.0, 16.0, near), -1.0, 1.0);
+        float onLand = smoothstep(0.35, 0.65, texture2D(landMap, vUv).r);
+        map *= 1.0 + slopeLight * 0.32 * onLand;
+        // snow on the high peaks
+        map = mix(map, vec3(0.88, 0.92, 1.0), smoothstep(0.38, 0.6, hc) * onLand * 0.7);
+      }
+
       float sd = dot(N, sunDir);
       // painted light: two soft steps instead of a smooth falloff
       float lit = smoothstep(-0.04, 0.04, sd) * 0.55 + smoothstep(0.3, 0.38, sd) * 0.45;
@@ -604,7 +633,7 @@ const earthMat = new THREE.ShaderMaterial({
       gl_FragColor = vec4(col, 1.0);
     }`
 });
-const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 256, 128), earthMat);
+const earth = new THREE.Mesh(new THREE.SphereGeometry(1, phone ? 512 : 1024, phone ? 256 : 512), earthMat);
 world.add(earth);
 
 // clouds: their own shell, lit by sun and moon, glowing warm over cities
@@ -829,6 +858,14 @@ const GEO = {
   adobe: (() => { const P = [[box(0.95, 0.62, 0.85, 0, 0.31, 0), 0], [box(0.99, 0.05, 0.89, 0, 0.635, 0), 1]];
     for (const x of [-0.3, -0.1, 0.1, 0.3]) { const v = new THREE.CylinderGeometry(0.035, 0.035, 1.05, 5); v.rotateX(Math.PI / 2); v.translate(x, 0.55, 0); P.push([v, 2]); }   // vigas
     windowsOn(P, 0.95, 0.85, 0.33, [-0.25, 0.25], [0.13, 0.17]); P.push([pane(0.2, 0.32, 0, 0.16, 0.428, 0), 4]); return mergeParts(P); })(),
+  // a toy mountain: a faceted main peak and a smaller shoulder, each with a cap that is snow where it is cold
+  peak: (() => { const P = [];
+    const jag = (g, k) => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i); if (y < 0.49 && y > -0.49) { p.setX(i, p.getX(i) * (0.85 + 0.3 * Math.abs(Math.sin(i * 12.9898 + k)))); p.setZ(i, p.getZ(i) * (0.85 + 0.3 * Math.abs(Math.sin(i * 78.233 + k)))); } } return g; };
+    P.push([jag(new THREE.ConeGeometry(0.75, 1.0, 7, 2), 1).translate(0, 0.5, 0), 11]);
+    P.push([new THREE.ConeGeometry(0.42, 0.56, 7).translate(0, 0.72, 0).scale(1.04, 1.0, 1.04), 12]);
+    P.push([jag(new THREE.ConeGeometry(0.5, 0.6, 6, 2), 2).translate(0.55, 0.3, 0.25), 11]);
+    P.push([new THREE.ConeGeometry(0.27, 0.32, 6).translate(0.55, 0.44, 0.25).scale(1.04, 1.0, 1.04), 12]);
+    return mergeParts(P); })(),
   // a plain toy pine for the woods round each town: three tiers, each with its own cap that takes the snow
   pine: (() => { const P = [];
     [[0.5, 0.5, 0.5], [0.4, 0.45, 0.85], [0.28, 0.4, 1.17]].forEach(([r, hgt, y]) => {
@@ -872,6 +909,15 @@ const regionOf = c => Object.keys(REGION).find(k => REGION[k].includes(c.name)) 
 const WARM_NORTH = ["Barcelona", "Rome", "Lisbon", "Madrid", "Los Angeles", "San Francisco", "Seattle", "Vancouver", "Dublin", "London", "Edinburgh", "Athens", "Istanbul", "Atlanta", "Washington, D.C.", "Dallas", "Houston", "Phoenix", "Salt Lake City", "Tokyo", "Osaka", "Shanghai"];
 const snowyAt = c => c.lat > 34 && !WARM_NORTH.includes(c.name) && !["white", "pastel"].includes(regionOf(c));
 const summerAt = c => c.lat < -10 || Math.abs(c.lat) < 23.5;
+// is it snowing here? Near a town, follow that town's winter; out in the open, the cold north and high mountains only
+function coldAt(v) {
+  const n = v.clone().normalize(), lat = THREE.MathUtils.radToDeg(Math.asin(n.y));
+  let best = null, bd = 0.13;
+  for (const c of cities) { const d = c.normal.angleTo(n); if (d < bd) { bd = d; best = c; } }
+  const high = heightAt(n) > H_SCALE * 0.3;
+  if (best) return snowyAt(best) || (high && lat > 20) ? 1 : 0;
+  return lat > 42 || (high && lat > 20) || heightAt(n) > H_SCALE * 0.45 ? 1 : 0;
+}
 
 // one storybook material for every building and tree: flat moonlit tones, windows and lights that wake at midnight,
 // and a pop-up-book entrance: each piece folds up out of the ground as the sleigh comes near
@@ -904,6 +950,7 @@ const villageMat = new THREE.ShaderMaterial({
     uniform float time; uniform vec3 moonDir; uniform float look;
     varying vec3 vN; varying vec3 vCol; varying vec3 vRoof; varying float vPart; varying float vOn; varying float vSeed; varying vec3 vLoc; varying float vSnow;
     float hash(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+    float vColR(){ return vCol.r; }      // mountains: 0 = cool grey rock, 1 = warm desert rock
     vec3 bulbs(vec3 base, float density){
       vec3 cell = floor(vLoc * 9.0);
       float b = step(density, hash(cell)) * (1.0 - smoothstep(0.08, 0.16, length(fract(vLoc * 9.0) - 0.5)));
@@ -927,6 +974,8 @@ const villageMat = new THREE.ShaderMaterial({
       else if (vPart < 7.5) { col = vec3(0.4, 0.3, 0.1); glow = vec3(2.6, 1.9, 0.6) * (0.25 + 0.75 * vOn); }
       else if (vPart < 8.5) { col = vec3(0.2, 0.5, 0.3); glow = bulbs(col, 0.86); }
       else if (vPart < 9.5) col = vec3(0.1, 0.33, 0.25) * (0.8 + 0.35 * vSeed);
+      else if (vPart > 10.5 && vPart < 11.5) col = mix(vec3(0.36, 0.36, 0.46), vec3(0.4, 0.34, 0.3), vColR()) * (0.85 + 0.3 * vSeed);
+      else if (vPart > 11.5) col = mix(vec3(0.5, 0.46, 0.44), vec3(0.9, 0.93, 1.0), vSnow);
       else col = mix(vec3(0.13, 0.4, 0.3) * (0.8 + 0.35 * vSeed), vec3(0.88, 0.92, 1.0), vSnow);
       // warm lamplight from the lanes on the lower walls, stronger once Christmas arrives
       float low = 1.0 - smoothstep(0.0, 0.9, vLoc.y);
@@ -974,7 +1023,8 @@ const villageInkMat = new THREE.ShaderMaterial({
   side: THREE.BackSide,
   vertexShader: villageMat.vertexShader.replace("gl_Position = projectionMatrix * viewMatrix * m * vec4(p, 1.0);",
     `vec3 wp = (m * vec4(p, 1.0)).xyz, wc = (m * vec4(0.0, 0.45 * k, 0.0, 1.0)).xyz;
-      wp += normalize(wp - wc + vN * 0.0001) * 0.0021 * distance(wp, cameraPosition) * e;
+      float camDist = distance(wp, cameraPosition);
+      wp += normalize(wp - wc + vN * 0.0001) * 0.0021 * camDist * e * (1.0 - smoothstep(0.25, 0.6, camDist));   // outlines only up close
       gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);`),
   fragmentShader: `void main(){ gl_FragColor = vec4(0.05, 0.04, 0.12, 1.0); }`
 });
@@ -1014,7 +1064,7 @@ const groundMatBase = new THREE.ShaderMaterial({
 function addGround(c, t1, t2, rot, streets, snow, summer, landAt) {
   const geo = groundGeo.clone(), p = geo.attributes.position, sph = new Float32Array(p.count * 3), dry = new Float32Array(p.count), v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
-    v.copy(c.normal).addScaledVector(t1, p.getX(i) * GROUND_R).addScaledVector(t2, p.getY(i) * GROUND_R).normalize().multiplyScalar(1.00002);
+    v.copy(c.normal).addScaledVector(t1, p.getX(i) * GROUND_R).addScaledVector(t2, p.getY(i) * GROUND_R).normalize(); v.multiplyScalar(1.00002 + heightAt(v));
     sph.set([v.x, v.y, v.z], i * 3);
     dry[i] = landAt(THREE.MathUtils.radToDeg(Math.asin(v.y / v.length())), THREE.MathUtils.radToDeg(Math.atan2(-v.z, v.x))) ? 1 : 0;
   }
@@ -1037,7 +1087,7 @@ function buildVillages(landAt) {
     Z.copy(toward).sub(at); Z.addScaledVector(Y, -Z.dot(Y));
     if (Z.lengthSq() < 1e-12) Z.set(1, 0, 0).addScaledVector(Y, -Y.x);
     Z.normalize(); X.crossVectors(Y, Z).normalize();
-    return new THREE.Matrix4().makeBasis(X.clone().multiplyScalar(sx), Y.clone().multiplyScalar(sy), Z.clone().multiplyScalar(sz)).setPosition(Y.clone().multiplyScalar(0.99993));
+    return new THREE.Matrix4().makeBasis(X.clone().multiplyScalar(sx), Y.clone().multiplyScalar(sy), Z.clone().multiplyScalar(sz)).setPosition(Y.clone().multiplyScalar(0.99993 + heightAt(Y)));
   };
   cities.forEach((c, ci) => {
     const region = regionOf(c), st = STYLE[region], snow = snowyAt(c) ? 1 : 0, summer = summerAt(c);
@@ -1088,6 +1138,42 @@ function buildVillages(landAt) {
       }
     }
   });
+  // toy mountains wherever the real land is high
+  if (topoData) {
+    const M = [], P2 = new THREE.Vector3();
+    const toward = new THREE.Vector3();
+    for (let lat = -56; lat <= 72; lat += 0.5) {
+      const step = 0.5 / Math.max(0.2, Math.cos(lat * Math.PI / 180));
+      for (let lon = -180; lon < 180; lon += step) {
+        const la = lat + (Math.random() - 0.5) * 0.45, lo = lon + (Math.random() - 0.5) * step * 0.9;
+        P2.copy(toVec(la, lo, 1));
+        const hh = heightAt(P2) / H_SCALE;
+        if (hh < 0.16 || Math.random() > Math.min(0.45, (hh - 0.16) * 1.2) || !landAt(la, lo)) continue;
+        if (cities.some(c => c.normal.angleTo(P2) < 0.034)) continue;
+        const room = Math.max(0.0014, 0.0072 - hh * H_SCALE);                 // stay below the sleigh
+        const ht = Math.min(room, HOUSE_SIZE * (1.1 + 2.8 * hh) * (0.7 + Math.random() * 0.5));
+        const snowy = (la > 28 && hh > 0.16) || hh > 0.42 ? 1 : 0;
+        const desert = (Math.abs(la) < 35 && !snowy) ? 0.8 : 0;
+        toward.copy(toVec(la + 1, lo + Math.random(), 1));
+        const m = frame(P2.clone(), toward, ht * 1.1, ht, ht * 1.1);
+        M.push({ m, col: [desert, 0, 0], snow: snowy, seed: Math.random() });
+      }
+    }
+    if (M.length) {
+      const geo = GEO.peak.clone(), n = M.length;
+      const col = new Float32Array(n * 3), roof = new Float32Array(n * 3), lit = new Float32Array(n).fill(0), seed = new Float32Array(n), snw = new Float32Array(n);
+      const mesh = new THREE.InstancedMesh(geo, villageMat, n);
+      M.forEach((r, i) => { mesh.setMatrixAt(i, r.m); col.set(r.col, i * 3); seed[i] = r.seed; snw[i] = r.snow; });
+      geo.setAttribute("iColor", new THREE.InstancedBufferAttribute(col, 3));
+      geo.setAttribute("iRoof", new THREE.InstancedBufferAttribute(roof, 3));
+      geo.setAttribute("iLit", new THREE.InstancedBufferAttribute(lit, 1));
+      geo.setAttribute("iSeed", new THREE.InstancedBufferAttribute(seed, 1));
+      geo.setAttribute("iSnow", new THREE.InstancedBufferAttribute(snw, 1));
+      mesh.frustumCulled = false; world.add(mesh);
+      if (LOOK === "wood") { const ink = new THREE.InstancedMesh(geo, villageInkMat, n); ink.instanceMatrix = mesh.instanceMatrix; ink.frustumCulled = false; world.add(ink); }
+      console.log("mountains", n);
+    }
+  }
   cities.forEach(c => c.ranges = []);
   for (const key in recs) {
     const list = recs[key], n = list.length;
@@ -1122,7 +1208,21 @@ function setVillageLit(c) {
     const cv = document.createElement("canvas"); cv.width = img.width; cv.height = img.height;
     const cx = cv.getContext("2d"); cx.drawImage(img, 0, 0);
     const d = cx.getImageData(0, 0, cv.width, cv.height).data, W = cv.width, H = cv.height;
-    buildVillages((lat, lon) => {
+    const topoImg = new Image();
+    const go = () => {
+      if (topoImg.width) {
+        const tc = document.createElement("canvas"); tc.width = topoImg.width; tc.height = topoImg.height;
+        const tx = tc.getContext("2d"); tx.drawImage(topoImg, 0, 0);
+        topoData = tx.getImageData(0, 0, tc.width, tc.height).data; topoW = tc.width; topoH = tc.height;
+        cities.forEach(c => c.pos.setLength(1.0015 + heightAt(c.normal)));
+        const sp = smokeGeo.attributes.position, sv = new THREE.Vector3();
+        for (let i = 0; i < sp.count; i++) { sv.fromBufferAttribute(sp, i); sv.setLength(1.0024 + heightAt(sv)); sp.setXYZ(i, sv.x, sv.y, sv.z); }
+        sp.needsUpdate = true;
+      }
+      build();
+    };
+    topoImg.onload = go; topoImg.onerror = go; topoImg.src = "earth-topology.png";
+    const build = () => buildVillages((lat, lon) => {
       const x = Math.min(W - 1, Math.max(0, Math.floor((lon + 180) / 360 * W))), y = Math.min(H - 1, Math.max(0, Math.floor((90 - lat) / 180 * H)));
       return d[(y * W + x) * 4] > 127;
     });
@@ -1169,8 +1269,8 @@ function tossGift(fromPos, c) {
   const t1 = new THREE.Vector3().crossVectors(c.normal, yAxis).normalize(), t2 = new THREE.Vector3().crossVectors(c.normal, t1);
   const r = 0.002 + Math.random() * 0.011, a = Math.random() * Math.PI * 2;
   g.home = c.homes && c.homes.length ? c.homes[Math.floor(Math.random() * c.homes.length)] : null; g.town = c;
-  if (g.home) g.to.copy(g.home.base).addScaledVector(t1, 0.0012).setLength(1.0003);
-  else g.to.copy(c.normal).addScaledVector(t1, Math.cos(a) * r).addScaledVector(t2, Math.sin(a) * r).setLength(1.0003);
+  if (g.home) { g.to.copy(g.home.base).addScaledVector(t1, 0.0012); g.to.setLength(1.0003 + heightAt(g.to)); }
+  else { g.to.copy(c.normal).addScaledVector(t1, Math.cos(a) * r).addScaledVector(t2, Math.sin(a) * r); g.to.setLength(1.0003 + heightAt(g.to)); }
   g.from.copy(fromPos); g.t = 0; g.on = true; g.land = 0;
   g.spin.set(Math.random() * 6 - 3, Math.random() * 6 - 3, Math.random() * 6 - 3);
 }
@@ -1824,7 +1924,7 @@ function frame() {
   snowMat.uniforms.centre.value.copy(p).addScaledVector(up, 0.006);
   snowMat.uniforms.ax.value.copy(right); snowMat.uniforms.ay.value.copy(up); snowMat.uniforms.az.value.copy(fwd);
   snowMat.uniforms.scale.value = renderer.getPixelRatio() * innerHeight / 900;
-  snowMat.uniforms.amt.value += ((mode === "globe" || reduced ? 0 : 1) - snowMat.uniforms.amt.value) * Math.min(1, dt * 3);
+  snowMat.uniforms.amt.value += ((mode === "globe" || reduced ? 0 : coldAt(p)) - snowMat.uniforms.amt.value) * Math.min(1, dt * 1.5);
   // trail from the runners
   trailTimer += dt;
   for (let i = 0; i < TRAIL; i++) trailAge[i] = Math.min(1, trailAge[i] + dt / 2.6);
@@ -1887,7 +1987,7 @@ function frame() {
       .addScaledVector(fwd, Math.cos(orbit.az) * ce * orbit.dist)
       .addScaledVector(up, se * orbit.dist);
     lookWanted.copy(centre).addScaledVector(up, -orbit.dist * 0.2);
-    if (camWanted.length() < 1.0035) camWanted.setLength(1.0035);       // never dip under the ground
+    { const floor = 1.0035 + heightAt(camWanted); if (camWanted.length() < floor) camWanted.setLength(floor); }       // never dip under the ground or a mountain
   } else if (mode === "chase") {
     camWanted.copy(p).addScaledVector(fwd, -0.03).addScaledVector(up, 0.012).addScaledVector(right, 0.004);
     lookWanted.copy(p).addScaledVector(fwd, 0.03).addScaledVector(up, -0.009);
