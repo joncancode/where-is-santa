@@ -77,6 +77,10 @@ input::placeholder { color: var(--muted); }
 :focus-visible { outline: 2px solid var(--candle); outline-offset: 2px; }
 
 .result { font-size: 12px; color: var(--muted); line-height: 1.4; min-height: 1.4em; }
+.picks { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; margin: 2px 0 1px; -webkit-mask-image: linear-gradient(to right, #000 88%, transparent); mask-image: linear-gradient(to right, #000 88%, transparent); }
+.picks::-webkit-scrollbar { display: none; }
+.picks button.pick { flex: none; font-size: 11.5px; padding: 3px 9px; min-height: 0; border-radius: 999px; color: var(--ink); }
+.picks button.pick[aria-current="true"] { border-color: var(--candle); color: var(--candle); }
 .result b { color: var(--candle); font-weight: 600; }
 
 .tags { position: fixed; inset: 0; pointer-events: none; z-index: 1; overflow: hidden; }
@@ -141,6 +145,7 @@ input::placeholder { color: var(--muted); }
   .result { display: none; font-size: 12px; }
   .result.set { display: block; }
   button, input { font-size: 16px; padding: 8px 10px; min-height: 38px; }  /* 16px stops iOS zooming into the field */
+  .picks button.pick { font-size: 12.5px; padding: 5px 11px; min-height: 0; }
   .views button { padding: 8px 11px; font-size: 14px; }
   #play, #speed { font-size: 14px; }
   .go { font-size: 14px !important; }
@@ -194,6 +199,7 @@ input::placeholder { color: var(--muted); }
       <datalist id="towns"></datalist>
       <button class="go" type="submit">Add</button>
     </form>
+    <div class="picks" id="picks" aria-label="Suggested towns"></div>
     <span class="result" id="result">Add your town to see when Santa gets there.</span>
   </div>
 </section>
@@ -2036,6 +2042,26 @@ document.getElementById("find").addEventListener("submit", e => {
   setTown(c);
 });
 
+// suggested towns: the ones with a landmark, soonest first, so there is always something good coming up
+const PICKS = Object.keys(LANDMARK);
+const picksEl = document.getElementById("picks");
+let picksKey = "";
+function renderPicks() {
+  const order = PICKS.map(n => cities.find(c => c.name === n)).filter(Boolean)
+    .sort((a, b) => secondsUntil(a.h) - secondsUntil(b.h)).slice(0, 7);
+  const key = order.map(c => c.name).join("|") + "|" + (myTown ? myTown.name : "");
+  if (key === picksKey) return;
+  picksKey = key;
+  picksEl.innerHTML = "";
+  for (const c of order) {
+    const b = document.createElement("button"); b.type = "button"; b.className = "pick"; b.textContent = c.name;
+    if (myTown === c) b.setAttribute("aria-current", "true");
+    b.onclick = () => { document.getElementById("town").value = c.name; setTown(c); jumpTo(c); renderPicks(); };
+    picksEl.appendChild(b);
+  }
+}
+setInterval(renderPicks, 2000);
+
 // ---------- HUD ----------
 const clockEl = document.getElementById("clock"), lonEl = document.getElementById("lon"), nextEl = document.getElementById("next"), countEl = document.getElementById("count");
 function hud() {
@@ -2239,6 +2265,7 @@ sLat = (cities.find(c => c.h > h) || cities[0]).lat;
 resetTowns(0);
 try { const saved = cities.find(c => c.name === localStorage.getItem("midnight-town")); if (saved) { document.getElementById("town").value = saved.name; setTown(saved); } } catch (e) {}
 hud();
+renderPicks();
 const slug = n => n.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 function fromHash() {
   const k = location.hash.slice(1).toLowerCase();
