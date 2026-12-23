@@ -317,7 +317,7 @@ const world = new THREE.Scene();          // Earth, sky, towns: everything at gl
 world.background = new THREE.Color(0.0035, 0.004, 0.018);   // linear: a deep winter-night indigo after gamma
 const team = new THREE.Scene();           // the sleigh and reindeer, drawn on top with a fine depth range
 const camera = new THREE.PerspectiveCamera(42, 1, 0.002, 400);
-const teamCam = new THREE.PerspectiveCamera(42, 1, 0.00002, 2);
+const teamCam = new THREE.PerspectiveCamera(42, 1, 0.0015, 0.6);   // a tight depth range keeps the toy parts from fighting where they touch
 camera.position.set(0, 0.6, 3.2);
 const controls = new THREE.OrbitControls(camera, canvas);
 controls.enableDamping = true; controls.enablePan = false;
@@ -1792,7 +1792,7 @@ function resetTowns(now) { cities.forEach(c => setLit(c, h >= c.h, now - 100)); 
 const dl = document.getElementById("towns");
 [...cities].sort((a, b) => a.name.localeCompare(b.name)).forEach(c => { const o = document.createElement("option"); o.value = c.name; dl.appendChild(o); });
 
-// ---------- The team: sleigh, Santa and six reindeer, modelled in Blender ----------
+// ---------- The team: sleigh, Santa and eight reindeer, modelled in Blender ----------
 const S = 0.0021;                 // metres in the model -> globe units (stylised, not to scale)
 const ALT = 1.009;                // flight altitude: low enough to look down on the villages
 const rig = new THREE.Group();    // placed on the globe each frame
@@ -1828,7 +1828,7 @@ const lanternLight = new THREE.PointLight(0xffb45a, 1.6, 7, 1.6); lanternLight.p
 // cloth, fur and skin stay matte; painted wood and ribbon are glossy
 const WOOD_ROUGH = { WhiteFur: 0.85, Skin: 0.6, Cheek: 0.6, Sack: 0.9, Patch: 0.8, Velvet: 0.7, Antler: 0.55, DeerCoat: 0.45 };
 const LOOK_RECOLOR = {
-  wood: { SleighRed: [0.6, 0.02, 0.015], DeerCoat: [0.86, 0.5, 0.22], Harness: [0.05, 0.12, 0.5], Gold: [0.9, 0.55, 0.05], Antler: [0.85, 0.75, 0.5], SantaRed: [0.65, 0.02, 0.015], Sack: [0.72, 0.5, 0.27], Velvet: [0.9, 0.55, 0.05], Ribbon: [0.7, 0.02, 0.02], Patch: [0.04, 0.32, 0.14], Cheek: [0.95, 0.35, 0.3] },
+  wood: { SleighRed: [0.6, 0.02, 0.015], DeerCoat: [0.86, 0.5, 0.22], Harness: [0.05, 0.12, 0.5], Gold: [0.9, 0.55, 0.05], Antler: [0.85, 0.75, 0.5], SantaRed: [0.65, 0.02, 0.015], Sack: [0.5, 0.3, 0.14], Velvet: [0.9, 0.55, 0.05], Ribbon: [0.7, 0.02, 0.02], Patch: [0.04, 0.32, 0.14], Cheek: [0.95, 0.35, 0.3] },
   ginger: { SleighRed: [0.36, 0.13, 0.035], DeerCoat: [0.62, 0.27, 0.08], Harness: [0.8, 0.03, 0.06], Gold: [0.92, 0.9, 0.86], Antler: [0.92, 0.9, 0.86], Sack: [0.3, 0.11, 0.03], Velvet: [0.05, 0.35, 0.12], DarkWood: [0.25, 0.08, 0.02] },
   paper: { DeerCoat: [0.45, 0.24, 0.12], SleighRed: [0.6, 0.06, 0.05], SantaRed: [0.65, 0.06, 0.05], Gold: [0.95, 0.75, 0.35], Sack: [0.45, 0.28, 0.12] }
 };
@@ -1902,7 +1902,7 @@ loadTeam(gltf => {
   const santaClip = tracks.some(isSanta) ? new THREE.AnimationClip("Santa", -1, tracks.filter(isSanta)) : null;
   if (santaClip) { const m = new THREE.AnimationMixer(sleighNode); const a = m.clipAction(santaClip); a.play(); a.timeScale = 0.55; mixers.push(m); }
   deerNode.removeFromParent();
-  const ROWS = 3;
+  const ROWS = 4;          // eight reindeer, in four pairs
   for (let r = 0; r < ROWS; r++) for (const x of [-0.78, 0.78]) {
     const d = deerNode.clone(true);
     d.position.set(x, 0.15 + r * 0.22, -(4.3 + r * 2.5));
@@ -2233,7 +2233,7 @@ function frame() {
   const ease = reduced ? 1 : 1 - Math.exp(-dt * 3);
   if (mode === "side") {
     if (t - orbit.userAt > 6 && !reduced) orbit.az += (1.45 + Math.sin(t * 0.06) * 0.5 - orbit.az) * dt * 0.15;   // slow drift when left alone
-    const centre = tmp.copy(p).addScaledVector(fwd, 0.0042).addScaledVector(up, 0.0024);
+    const centre = tmp.copy(p).addScaledVector(fwd, 0.0055).addScaledVector(up, 0.0024);
     const ce = Math.cos(orbit.el), se = Math.sin(orbit.el);
     camWanted.copy(centre)
       .addScaledVector(right, Math.sin(orbit.az) * ce * orbit.dist)
