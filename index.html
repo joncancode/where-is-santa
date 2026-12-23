@@ -87,7 +87,11 @@ input::placeholder { color: var(--muted); }
   transform-origin: 10px 100%; transform: scale(var(--s, 1)); }
 .bubble span::after { content: ""; position: absolute; left: 8px; bottom: -11px; width: 12px; height: 12px; background: #fffaf0;
   border-right: 2.5px solid #1d1530; border-bottom: 2.5px solid #1d1530; transform: skewX(-25deg) rotate(45deg); transform-origin: 0 0; }
-@media (max-width: 700px) { .bubble span { font-size: 13px; padding: 5px 9px 6px; } }
+@media (max-width: 700px) { .bubble span { font-size: 13px; padding: 5px 9px 6px; }
+  .tags.ground .tag .name { top: 12px; font-size: 18px; }
+  .tags.ground .tag .when { top: 33px; font-size: 12.5px; }
+  .tag .name { font-size: 15px; bottom: 36px; }
+  .tag .when { font-size: 8.5px; bottom: 24px; } }
 .tag {
   position: absolute; left: 0; top: 0; width: 0; height: 0;
   opacity: 0; transition: opacity .4s; --o: 1;
@@ -2192,7 +2196,8 @@ function frame() {
   teamPass.enabled = team.visible;
 
   // floating labels for the nearest towns
-  const near = mode === "globe" ? 2.6 : 0.35;
+  const narrow = innerWidth < 700;
+  const near = mode === "globe" ? (innerWidth < innerHeight ? 5.8 : 2.6) : 0.35;
   tagsEl.classList.toggle("ground", mode !== "globe");
   const shown = [];
   for (const c of cities) {
@@ -2203,20 +2208,22 @@ function frame() {
   shown.sort((a, b) => (b === tgt) - (a === tgt) || a._d - b._d);   // the town the sleigh is heading for always gets its label
   proj.copy(rig.position).project(camera);
   const rigX = (proj.x * 0.5 + 0.5) * innerWidth, rigY = (-proj.y * 0.5 + 0.5) * innerHeight;
-  const limit = mode === "globe" ? 14 : 6;
+  const limit = mode === "globe" ? (narrow ? 7 : 14) : (narrow ? 4 : 6);
   const placed = [];
-  const onTeam = (x, y) => mode !== "globe" && team.visible && Math.abs(x - rigX) < 380 && y > rigY - 170 && y < rigY + 70;   // keep names off the sleigh and reindeer
+  const teamW = narrow ? innerWidth * 0.26 : 380, teamUp = narrow ? 90 : 170, teamDown = narrow ? 40 : 70;
+  const onTeam = (x, y) => mode !== "globe" && team.visible && Math.abs(x - rigX) < teamW && y > rigY - teamUp && y < rigY + teamDown;   // keep names off the sleigh and reindeer
   shown.forEach((c, i) => {
     proj.copy(c.pos).project(camera);
-    const onScreen = i < limit && proj.z < 1 && Math.abs(proj.x) < 1.02 && Math.abs(proj.y) < 0.9;
+    const onScreen = i < limit && proj.z < 1 && Math.abs(proj.x) < (narrow && mode !== "globe" ? 1.7 : 1.02) && Math.abs(proj.y) < 0.9;   // on phones, pin names for towns just past the edge
     c.tag.classList.toggle("show", onScreen);
     if (!onScreen) return;
     const x = (proj.x * 0.5 + 0.5) * innerWidth, y = (-proj.y * 0.5 + 0.5) * innerHeight;
     // skip a label that would sit on top of a nearer one
-    if (onTeam(x, y) || placed.some(p => Math.abs(p[0] - x) < (mode === "globe" ? 120 : 150) && Math.abs(p[1] - y) < 40)) { c.tag.classList.remove("show"); return; }
+    if (onTeam(x, y) || placed.some(p => Math.abs(p[0] - x) < (mode === "globe" ? (narrow ? 90 : 120) : (narrow ? 110 : 150)) && Math.abs(p[1] - y) < (narrow ? 32 : 40))) { c.tag.classList.remove("show"); return; }
     placed.push([x, y]);
     const fade = mode === "globe" ? 1 : THREE.MathUtils.clamp((near - c._d) / 0.15, 0, 1);
-    c.tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    const xs = mode === "globe" ? x : Math.min(innerWidth - (narrow ? 66 : 80), Math.max(narrow ? 66 : 80, x));   // keep centred names fully on screen
+    c.tag.style.transform = `translate(${xs.toFixed(1)}px, ${y.toFixed(1)}px)`;
     c.tag.style.setProperty("--o", fade.toFixed(2));
     c.tag.classList.toggle("done", c.done);
     c.tag.classList.toggle("focus", c === focusCity);
