@@ -614,11 +614,11 @@ const earthMat = new THREE.ShaderMaterial({
       float dl = mod(lon - midLon + 3.14159265, 6.2831853) - 3.14159265;
       float dist = abs(dl) * sqrt(max(1.0 - N.y * N.y, 0.0));
       float aaL = fwidth(dist) * 1.2 + 1e-6;
-      float pw = mix(0.00045, 0.003, smoothstep(0.15, 1.5, camD));
+      float pw = mix(0.00035, 0.0021, smoothstep(0.15, 1.5, camD));
       float inkB = 1.0 - smoothstep(pw * 1.7 - aaL, pw * 1.7 + aaL, dist);
       float core = 1.0 - smoothstep(pw - aaL, pw + aaL, dist);
-      col = mix(col, vec3(0.03, 0.03, 0.09), inkB * 0.75 * pathAmt * (1.0 - near));
-      col = mix(col, vec3(1.0, 0.68, 0.3), core * pathAmt * (1.0 - near));
+      col = mix(col, vec3(0.03, 0.03, 0.09), inkB * 0.35 * pathAmt * (1.0 - near));
+      col = mix(col, vec3(1.0, 0.72, 0.38), core * 0.6 * pathAmt * (1.0 - near));
       if (near > 0.001) {
         float glow = exp(-pow(dist / (pw * 2.6), 2.0));
         float thread = 1.0 - smoothstep(pw * 0.22 - aaL, pw * 0.22 + aaL, dist);
@@ -626,9 +626,9 @@ const earthMat = new THREE.ShaderMaterial({
         float sid = floor(sl), sf = fract(sl) - 0.5;
         float side = dl * sqrt(max(1.0 - N.y * N.y, 0.0)) / (pw * 2.0) - (hash21(vec2(sid, 2.0)) - 0.5) * 2.4;
         float spk = (1.0 - smoothstep(0.0, 0.35, length(vec2(sf * 3.0, side)))) * (0.5 + 0.5 * sin(time * 5.0 + sid * 3.1));
-        col += vec3(1.0, 0.62, 0.28) * glow * 0.32 * near * pathAmt;
-        col = mix(col, vec3(1.0, 0.86, 0.56), thread * 0.85 * near * pathAmt);
-        col += vec3(1.0, 0.85, 0.55) * spk * near * pathAmt;
+        col += vec3(1.0, 0.62, 0.28) * glow * 0.12 * near * pathAmt;
+        col = mix(col, vec3(1.0, 0.86, 0.56), thread * 0.4 * near * pathAmt);
+        col += vec3(1.0, 0.85, 0.55) * spk * 0.45 * near * pathAmt;
       }
       gl_FragColor = vec4(col, 1.0);
     }`
@@ -1484,9 +1484,10 @@ const santaDot = new THREE.Points(new THREE.BufferGeometry().setAttribute("posit
     float rays = max(max(0.0, 1.0 - abs(q.y) * 22.0 / (1.0 - abs(q.x) * 1.95)), max(0.0, 1.0 - abs(q.x) * 22.0 / (1.0 - abs(q.y) * 1.95)));
     float core = smoothstep(0.1, 0.0, d), halo = pow(max(0.0, 1.0 - d * 2.0), 3.0) * (0.35 + 0.25 * vP);
     gl_FragColor = vec4(vec3(1.0, 0.82, 0.48) * (core * 1.5 + halo + rays * 0.9), 1.0); }`,
-  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+  transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending
 }));
 santaDot.frustumCulled = false; santaDot.renderOrder = 5; world.add(santaDot);
+const _sdV = new THREE.Vector3();
 
 // falling snow around the sleigh, streaming past as it flies
 const SNOW_N = phone ? 700 : 1400;
@@ -2119,7 +2120,11 @@ function frame() {
     tossGift(tmp.set((Math.random() - 0.5) * 0.4, 1.0, 1.9).applyMatrix4(model.matrixWorld), tgt);
   }
   updateGifts(dt);
-  santaDot.visible = mode === "globe";
+  {   // whole-world view: show Santa's sparkle unless the Earth is between him and the camera
+    const toS = _sdV.copy(rig.position).sub(camera.position), Ls = toS.length(); toS.divideScalar(Ls);
+    const bS = camera.position.dot(toS), dS = bS * bS - (camera.position.lengthSq() - 1.0), tS = -bS - Math.sqrt(Math.max(dS, 0));
+    santaDot.visible = mode === "globe" && !(dS > 0 && tS > 0 && tS < Ls - 0.004);
+  }
   if (santaDot.visible) { santaDot.geometry.attributes.position.array.set([rig.position.x, rig.position.y, rig.position.z]); santaDot.geometry.attributes.position.needsUpdate = true; }
   popMat.uniforms.scale.value = renderer.getPixelRatio() * innerHeight / 900;
 
