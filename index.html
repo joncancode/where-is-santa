@@ -1227,9 +1227,9 @@ const HOUSES_PER_TOWN = 34;
 const GROUND_R = 0.019;
 const groundGeo = new THREE.RingGeometry(0, 1, 64, 10);
 const groundMatBase = new THREE.ShaderMaterial({
-  uniforms: { time: villageMat.uniforms.time, litAt: { value: -1 }, rot: { value: 0 }, streets: { value: 4 }, snow: { value: 1 }, summer: { value: 0 }, seed: { value: 0 } },
+  uniforms: { time: villageMat.uniforms.time, litAt: { value: -1 }, rot: { value: 0 }, streets: { value: 4 }, snow: { value: 1 }, summer: { value: 0 }, seed: { value: 0 }, island: { value: 0 } },
   vertexShader: `attribute vec3 sph; attribute float dry; varying vec2 vL; varying float vDry; void main(){ vL = position.xy; vDry = dry; gl_Position = projectionMatrix * viewMatrix * vec4(sph, 1.0); }`,
-  fragmentShader: `uniform float time, litAt, rot, streets, snow, summer, seed; varying vec2 vL; varying float vDry;
+  fragmentShader: `uniform float time, litAt, rot, streets, snow, summer, seed, island; varying vec2 vL; varying float vDry;
     float h(float x){ return fract(sin(x * 91.7 + seed * 13.0) * 43758.5); }
     void main(){
       float r = length(vL), a = atan(vL.y, vL.x);
@@ -1252,6 +1252,15 @@ const groundMatBase = new THREE.ShaderMaterial({
       float pool = exp(-r * r * 5.0) * (0.12 + 0.3 * on);
       vec3 outc = col * 0.75 + glowC * pool + glowC * 2.2 * lamp * flick * (0.55 + 0.45 * on);
       float alpha = max(clear * 0.6, lamp) * smoothstep(0.35, 0.65, vDry);
+      if (island > 0.5) {
+        // a toy island for towns on islands too small for the map: grass in the middle, a sandy beach, a ring of surf
+        float coast = 1.0 - smoothstep(edge - 0.02, edge + 0.01, r);
+        float beach = smoothstep(edge - 0.16, edge - 0.1, r);
+        float surf = (1.0 - smoothstep(0.0, 0.025, abs(r - edge - 0.06 - 0.01 * sin(time * 1.3 + a * 6.0)))) * 0.55;
+        vec3 land = mix(mix(vec3(0.3, 0.42, 0.3), path, max(lane, square)), vec3(0.72, 0.66, 0.5), beach);
+        outc = mix(land * 0.75 + glowC * pool + glowC * 2.2 * lamp * flick * (0.55 + 0.45 * on), vec3(0.85, 0.9, 1.0), surf * (1.0 - coast));
+        alpha = max(coast, surf);
+      }
       gl_FragColor = vec4(outc, alpha);
     }`,
   transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
@@ -1259,15 +1268,15 @@ const groundMatBase = new THREE.ShaderMaterial({
 function addGround(c, t1, t2, rot, streets, snow, summer, landAt) {
   const geo = groundGeo.clone(), p = geo.attributes.position, sph = new Float32Array(p.count * 3), dry = new Float32Array(p.count), v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
-    v.copy(c.normal).addScaledVector(t1, p.getX(i) * GROUND_R).addScaledVector(t2, p.getY(i) * GROUND_R).normalize(); v.multiplyScalar(1.00002 + heightAt(v));
+    v.copy(c.groundCentre || c.normal).addScaledVector(t1, p.getX(i) * GROUND_R).addScaledVector(t2, p.getY(i) * GROUND_R).normalize(); v.multiplyScalar(1.00002 + heightAt(v));
     sph.set([v.x, v.y, v.z], i * 3);
-    dry[i] = landAt(THREE.MathUtils.radToDeg(Math.asin(v.y / v.length())), THREE.MathUtils.radToDeg(Math.atan2(-v.z, v.x))) ? 1 : 0;
+    dry[i] = c.island ? 1 : landAt(THREE.MathUtils.radToDeg(Math.asin(v.y / v.length())), THREE.MathUtils.radToDeg(Math.atan2(-v.z, v.x))) ? 1 : 0;
   }
   geo.setAttribute("sph", new THREE.BufferAttribute(sph, 3));
   geo.setAttribute("dry", new THREE.BufferAttribute(dry, 1));
   const mat = groundMatBase.clone();
   mat.uniforms.time = villageMat.uniforms.time;
-  Object.assign(mat.uniforms.rot, { value: rot }); mat.uniforms.streets.value = streets; mat.uniforms.snow.value = snow; mat.uniforms.summer.value = summer ? 1 : 0; mat.uniforms.seed.value = Math.random();
+  Object.assign(mat.uniforms.rot, { value: rot }); mat.uniforms.streets.value = streets; mat.uniforms.snow.value = snow; mat.uniforms.summer.value = summer ? 1 : 0; mat.uniforms.seed.value = Math.random(); mat.uniforms.island.value = c.island ? 1 : 0;
   const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.renderOrder = -1;
   world.add(m); c.ground = m;
 }
@@ -1288,20 +1297,36 @@ function buildVillages(landAt) {
     const region = regionOf(c), st = STYLE[region], snow = snowyAt(c) ? 1 : 0, summer = summerAt(c);
     const t1 = new THREE.Vector3().crossVectors(c.normal, Math.abs(c.normal.y) > 0.95 ? new THREE.Vector3(1, 0, 0) : yAxis).normalize();
     const t2 = new THREE.Vector3().crossVectors(c.normal, t1);
-    const centre = c.normal.clone();
+    // solid ground only: a spot counts as land when its whole footprint is land, not just its middle
+    const isLand = v => landAt(THREE.MathUtils.radToDeg(Math.asin(v.y)), THREE.MathUtils.radToDeg(Math.atan2(-v.z, v.x)));
+    let solid = (v, m = 0.0013) => isLand(v) && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([u, w]) => isLand(v.clone().addScaledVector(t1, u * m).addScaledVector(t2, w * m).normalize()));
+    // the square goes on the nearest solid land to the city's coordinates (they can sit right on the shore)
+    let centre = c.normal.clone();
+    let landShare = 0;
+    for (let k = 0; k < 36; k++) { const a = k / 36 * Math.PI * 2 * 5, r = 0.003 + (k % 6) * 0.0018;
+      if (solid(c.normal.clone().addScaledVector(t1, Math.cos(a) * r).addScaledVector(t2, Math.sin(a) * r).normalize())) landShare += 1 / 36; }
+    c.island = landShare < 0.12;
+    if (c.island) solid = v => v.angleTo(c.normal) < GROUND_R * 0.62;      // the toy island is the land
+    else if (!solid(centre, 0.002)) {
+      search: for (let r = 0.0015; r < 0.02; r += 0.0015) for (let k = 0; k < 16; k++) {
+        const a = k / 16 * Math.PI * 2, v = c.normal.clone().addScaledVector(t1, Math.cos(a) * r).addScaledVector(t2, Math.sin(a) * r).normalize();
+        if (solid(v, 0.002)) { centre = v; break search; }
+      }
+    }
     const at = (r, a) => centre.clone().addScaledVector(t1, Math.cos(a) * r).addScaledVector(t2, Math.sin(a) * r).normalize();
+    c.groundCentre = centre; c.pos.copy(centre).setLength(c.pos.length());
     const base = { ci, snow, roof: snow ? [0.9, 0.93, 1] : st.tile };
     // the Christmas tree in the square
     add("xmas", { ...base, m: frame(centre, at(0.01, 0), HOUSE_SIZE * 1.6, HOUSE_SIZE * 2.2, HOUSE_SIZE * 1.6), col: [0, 0, 0], seed: Math.random() });
     const streets = 3 + Math.floor(Math.random() * 3), rot = Math.random() * Math.PI;
-    const dry = (r, a) => { for (let tries = 0; tries < 8; tries++) {
-      const cand = at(r * (1 - tries * 0.07), a + tries * 0.4);
-      if (landAt(THREE.MathUtils.radToDeg(Math.asin(cand.y)), THREE.MathUtils.radToDeg(Math.atan2(-cand.z, cand.x)))) return cand;
+    const dry = (r, a) => { for (let tries = 0; tries < 12; tries++) {
+      const cand = at(r * (1 - tries * 0.075), a + tries * 0.55);
+      if (solid(cand)) return cand;
     } return null; };
     for (let j = 0; j <= HOUSES_PER_TOWN; j++) {
       const r = j === 0 ? 0.005 : 0.0042 + Math.pow(Math.random(), 0.75) * 0.011;
       const a = j === 0 ? rot : (Math.random() < 0.7 ? rot + Math.floor(Math.random() * streets) * (Math.PI * 2 / streets) + (Math.random() - 0.5) * 0.5 : Math.random() * Math.PI * 2);
-      const pos = dry(r, a) || (j < 8 ? at(r * 0.6, a) : null);
+      const pos = dry(r, a);                     // no land here: leave the gap rather than build in the sea
       if (!pos) continue;
       const face = centre.clone().addScaledVector(t1, (Math.random() - 0.5) * 0.005).addScaledVector(t2, (Math.random() - 0.5) * 0.005);
       const s = HOUSE_SIZE * (0.8 + Math.random() * 0.45);
@@ -1313,7 +1338,7 @@ function buildVillages(landAt) {
         const lp = dry(L.r || 0.0072, rot + 1.2) || pos;
         add(L.key, { ...base, roof: L.acc, m: frame(lp, face, ls, ls, ls), col: L.col, seed: 0.5 });
         c.landmark = lp.clone(); c.landmarkR = ls * (L.room || 0.95);
-        if (L.extra) { const E = L.extra, ep = dry(E.r, rot + 2.6) || at(E.r * 0.7, rot + 2.6); add(E.key, { ...base, roof: E.acc, m: frame(ep, face, HOUSE_SIZE * E.s, HOUSE_SIZE * E.s, HOUSE_SIZE * E.s), col: E.col, seed: 0.5 }); }
+        if (L.extra) { const E = L.extra, ep = dry(E.r, rot + 2.6) || dry(E.r * 0.6, rot + 2.6); if (ep) add(E.key, { ...base, roof: E.acc, m: frame(ep, face, HOUSE_SIZE * E.s, HOUSE_SIZE * E.s, HOUSE_SIZE * E.s), col: E.col, seed: 0.5 }); }
       } else if (tall) {
         const key = ["sky1", "sky1", "sky2", "sky3"][Math.floor(Math.random() * 4)];
         const hgt = Math.min(0.0056, s * (1.4 + (1 - r / 0.0105) * 1.8 + Math.random() * 0.6));
@@ -1338,7 +1363,7 @@ function buildVillages(landAt) {
         for (let j = 0; j < n; j++) {
           const g1 = (Math.random() + Math.random() - 1) * 0.0055, g2 = (Math.random() + Math.random() - 1) * 0.0055;
           const pos = at(Math.max(0.016, rc + g1), ac + g2 / rc);
-          if (!landOK(pos)) continue;
+          if (!solid(pos, 0.0011)) continue;
           const sz = HOUSE_SIZE * (0.55 + Math.random() * 0.6);
           add("pine", { ...base, m: frame(pos, at(0.04, Math.random() * 6.28), sz * 0.85, sz * 1.3, sz * 0.85), col: [0, 0, 0], seed: Math.random() });
         }
