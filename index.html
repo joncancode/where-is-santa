@@ -887,6 +887,160 @@ const GEO = {
 };
 
 // which kind of town each place gets (broad regional styles, not portraits of the real cities)
+// ---------- Skylines and landmarks: toy versions, built from simple blocks ----------
+// parts: 13 = the building's own colour (iColor), 14 = its accent (iRoof), 3 = lit windows, 7 = gold light,
+//        15 = deep shadow (arches), 16 = teal, 17 = blue, 18 = gold, 19 = white marble
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+const strut = (a, b, r0, r1, seg = 4) => {
+  const d = b.clone().sub(a), len = d.length();
+  const g = new THREE.CylinderGeometry(r1, r0, len, seg);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(yAxis, d.normalize()));
+  return g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+};
+const winGrid = (P, w, d, y0, y1, rows, cols, size = [0.09, 0.07]) => {
+  for (let r = 0; r < rows; r++) {
+    const y = y0 + (y1 - y0) * (r + 0.5) / rows;
+    for (let c = 0; c < cols; c++) {
+      const x = (c + 0.5) / cols - 0.5;
+      P.push([pane(size[0], size[1], x * w * 0.8, y, d / 2 + 0.004, 0), 3]); P.push([pane(size[0], size[1], -x * w * 0.8, y, -d / 2 - 0.004, Math.PI), 3]);
+      P.push([pane(size[0], size[1], w / 2 + 0.004, y, x * d * 0.8, Math.PI / 2), 3]); P.push([pane(size[0], size[1], -w / 2 - 0.004, y, -x * d * 0.8, -Math.PI / 2), 3]);
+    }
+  }
+};
+const latticeTower = (P, h, base, tip) => {          // four curved legs, two decks, a mast (Eiffel / Tokyo Tower)
+  const k = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+  for (const [sx, sz] of k) {
+    P.push([strut(V3(sx * base, 0, sz * base), V3(sx * base * 0.42, h * 0.24, sz * base * 0.42), 0.075, 0.06), 13]);
+    P.push([strut(V3(sx * base * 0.42, h * 0.24, sz * base * 0.42), V3(sx * base * 0.17, h * 0.58, sz * base * 0.17), 0.055, 0.045), 13]);
+    P.push([strut(V3(sx * base * 0.6, h * 0.12, sz * base * 0.6), V3(sx * base * 0.6, h * 0.12, -sz * base * 0.6), 0.02, 0.02), 13]);
+  }
+  P.push([box(base * 1.0, 0.05, base * 1.0, 0, h * 0.24, 0), 14]);
+  P.push([box(base * 0.45, 0.04, base * 0.45, 0, h * 0.58, 0), 14]);
+  P.push([strut(V3(0, h * 0.58, 0), V3(0, h * 0.93, 0), 0.09, 0.035), 13]);
+  P.push([new THREE.OctahedronGeometry(0.05).translate(0, h * 0.95, 0), tip]);
+};
+Object.assign(GEO, {
+  sky1: (() => { const P = [[box(0.8, 1.1, 0.8, 0, 0.55, 0), 13], [box(0.84, 0.05, 0.84, 0, 1.1, 0), 14]];
+    winGrid(P, 0.8, 0.8, 0.1, 1.05, 8, 3); return mergeParts(P); })(),
+  sky2: (() => { const P = [[box(0.85, 0.65, 0.85, 0, 0.325, 0), 13], [box(0.62, 0.3, 0.62, 0, 0.8, 0), 13], [box(0.4, 0.18, 0.4, 0, 1.04, 0), 14],
+    [strut(V3(0, 1.1, 0), V3(0, 1.35, 0), 0.025, 0.012), 14]];
+    winGrid(P, 0.85, 0.85, 0.06, 0.62, 5, 3); winGrid(P, 0.62, 0.62, 0.68, 0.92, 2, 2); return mergeParts(P); })(),
+  sky3: (() => { const P = [[new THREE.CylinderGeometry(0.4, 0.44, 1.0, 8).translate(0, 0.5, 0), 13], [new THREE.ConeGeometry(0.4, 0.3, 8).translate(0, 1.15, 0), 14]];
+    winGrid(P, 0.7, 0.7, 0.1, 0.95, 7, 2, [0.08, 0.06]); return mergeParts(P); })(),
+  empire: (() => { const P = [[box(1.0, 0.35, 0.8, 0, 0.175, 0), 13], [box(0.74, 1.25, 0.6, 0, 0.95, 0), 13], [box(0.52, 0.3, 0.44, 0, 1.72, 0), 13],
+    [box(0.34, 0.16, 0.3, 0, 1.95, 0), 14], [strut(V3(0, 2.0, 0), V3(0, 2.55, 0), 0.06, 0.015, 6), 14], [new THREE.OctahedronGeometry(0.04).translate(0, 2.58, 0), 7]];
+    winGrid(P, 0.74, 0.6, 0.4, 1.55, 9, 3); winGrid(P, 1.0, 0.8, 0.05, 0.3, 1, 4); return mergeParts(P); })(),
+  liberty: (() => { const P = [[box(0.5, 0.45, 0.5, 0, 0.225, 0), 14], [new THREE.CylinderGeometry(0.12, 0.17, 0.6, 8).translate(0, 0.75, 0), 13],
+    [new THREE.SphereGeometry(0.09, 8, 6).translate(0, 1.12, 0), 13], [new THREE.ConeGeometry(0.13, 0.08, 7).translate(0, 1.21, 0), 13],
+    [strut(V3(0.1, 0.95, 0), V3(0.16, 1.45, 0), 0.04, 0.035), 13], [new THREE.SphereGeometry(0.06, 8, 6).translate(0.17, 1.5, 0), 7], [box(0.12, 0.16, 0.05, -0.12, 0.85, 0.1), 13]];
+    return mergeParts(P); })(),
+  eiffel: (() => { const P = []; latticeTower(P, 2.0, 0.55, 7); return mergeParts(P); })(),
+  colosseum: (() => { const P = [], N = 30;
+    for (let i = 0; i < N; i++) {
+      const a = (i + 0.5) / N * Math.PI * 2, x = Math.cos(a) * 0.9, z = Math.sin(a) * 0.68;
+      const ruin = a > 2.4 && a < 3.9 ? 0.62 : 1.0, ht = 0.62 * ruin;
+      const seg = box(0.2, ht, 0.12, 0, ht / 2, 0); seg.rotateY(-a + Math.PI / 2); seg.translate(x, 0, z); P.push([seg, 13]);
+      for (const y of [0.12, 0.32, 0.5].filter(y => y < ht - 0.06)) {
+        const ar = pane(0.09, 0.13, 0, y, 0.065, 0); ar.rotateY(-a + Math.PI / 2); ar.translate(x, 0, z); P.push([ar, 15]);
+      }
+    }
+    P.push([new THREE.CylinderGeometry(0.8, 0.8, 0.04, 24).scale(1, 1, 0.74).translate(0, 0.02, 0), 14]);
+    return mergeParts(P); })(),
+  bigben: (() => { const P = [[box(0.34, 1.55, 0.34, 0, 0.775, 0), 13], [box(0.42, 0.24, 0.42, 0, 1.67, 0), 13],
+    [new THREE.ConeGeometry(0.27, 0.6, 4).rotateY(Math.PI / 4).translate(0, 2.09, 0), 14], [strut(V3(0, 2.35, 0), V3(0, 2.55, 0), 0.02, 0.01), 14],
+    [box(1.5, 0.42, 0.38, -0.95, 0.21, 0), 13], [ridgeRoof(1.5, 0.4, 0.45, 0.8).translate(-0.95, 0, 0), 14]];
+    for (const [x, z, ry] of [[0, 0.215, 0], [0, -0.215, Math.PI], [0.215, 0, Math.PI / 2], [-0.215, 0, -Math.PI / 2]]) P.push([pane(0.26, 0.26, x, 1.67, z, ry), 7]);
+    winGrid(P, 0.34, 0.34, 0.25, 1.4, 6, 1, [0.07, 0.1]);
+    for (let i = 0; i < 6; i++) { P.push([pane(0.08, 0.12, -1.6 + i * 0.26, 0.22, 0.195, 0), 3]); P.push([pane(0.08, 0.12, -1.6 + i * 0.26, 0.22, -0.195, Math.PI), 3]); }
+    return mergeParts(P); })(),
+  opera: (() => { const P = [[box(1.7, 0.16, 0.9, 0, 0.08, 0), 14]];
+    const shell = (x, z, r, tilt, ry) => { const g = new THREE.SphereGeometry(r, 14, 8, 0, Math.PI, 0, Math.PI / 2); g.scale(0.55, 1.3, 1); g.rotateX(-tilt); g.rotateY(ry); g.translate(x, 0.16, z); P.push([g, 19]); };
+    shell(-0.55, -0.15, 0.42, 0.25, 0); shell(-0.1, -0.15, 0.5, 0.25, 0); shell(0.38, -0.15, 0.4, 0.25, 0);
+    shell(-0.3, 0.25, 0.3, 0.3, 0); shell(0.15, 0.25, 0.33, 0.3, 0);
+    return mergeParts(P); })(),
+  pyramids: (() => { const P = [];
+    for (const [x, z, r, h] of [[-0.45, 0.1, 0.62, 0.8], [0.45, -0.2, 0.52, 0.66], [0.95, 0.35, 0.3, 0.38]]) P.push([new THREE.ConeGeometry(r, h, 4).rotateY(Math.PI / 4).translate(x, h / 2, z), 13]);
+    return mergeParts(P); })(),
+  basil: (() => { const P = [[box(1.1, 0.4, 1.1, 0, 0.2, 0), 13]];
+    const onion = (x, z, r, y, part) => {
+      P.push([new THREE.CylinderGeometry(r * 0.75, r * 0.8, y, 8).translate(x, y / 2 + 0.4, z), 13]);
+      P.push([new THREE.SphereGeometry(r, 10, 8).scale(1, 1.05, 1).translate(x, 0.4 + y + r * 0.8, z), part]);
+      P.push([new THREE.ConeGeometry(r * 0.55, r * 1.1, 8).translate(x, 0.4 + y + r * 2.0, z), part]);
+      P.push([strut(V3(x, 0.4 + y + r * 2.4, z), V3(x, 0.4 + y + r * 2.9, z), 0.015, 0.012), 18]);
+    };
+    P.push([new THREE.CylinderGeometry(0.17, 0.22, 0.55, 8).translate(0, 0.67, 0), 13]);
+    P.push([new THREE.ConeGeometry(0.2, 0.6, 8).translate(0, 1.25, 0), 16]);
+    onion(-0.38, -0.38, 0.17, 0.35, 17); onion(0.38, -0.38, 0.17, 0.3, 16); onion(-0.38, 0.38, 0.17, 0.3, 18); onion(0.38, 0.38, 0.17, 0.38, 17);
+    return mergeParts(P); })(),
+  needle: (() => { const P = [];
+    for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2; P.push([strut(V3(Math.cos(a) * 0.32, 0, Math.sin(a) * 0.32), V3(Math.cos(a) * 0.07, 0.95, Math.sin(a) * 0.07), 0.045, 0.035), 19]);
+      P.push([strut(V3(Math.cos(a) * 0.07, 0.95, Math.sin(a) * 0.07), V3(Math.cos(a) * 0.12, 1.5, Math.sin(a) * 0.12), 0.035, 0.035), 19]); }
+    P.push([new THREE.CylinderGeometry(0.5, 0.2, 0.12, 16).translate(0, 1.55, 0), 19], [new THREE.CylinderGeometry(0.42, 0.48, 0.08, 16).translate(0, 1.65, 0), 14]);
+    P.push([strut(V3(0, 1.69, 0), V3(0, 2.05, 0), 0.03, 0.012), 19]);
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; P.push([pane(0.08, 0.05, Math.cos(a) * 0.46, 1.555, Math.sin(a) * 0.46, -a + Math.PI / 2), 3]); }
+    return mergeParts(P); })(),
+  cntower: (() => { const P = [[new THREE.CylinderGeometry(0.06, 0.2, 1.8, 6).translate(0, 0.9, 0), 19],
+    [new THREE.SphereGeometry(0.22, 12, 8).scale(1, 0.55, 1).translate(0, 1.75, 0), 14], [strut(V3(0, 1.85, 0), V3(0, 2.7, 0), 0.04, 0.012), 19]];
+    for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; P.push([pane(0.07, 0.04, Math.cos(a) * 0.225, 1.75, Math.sin(a) * 0.225, -a + Math.PI / 2), 3]); }
+    return mergeParts(P); })(),
+  tokyotower: (() => { const P = []; latticeTower(P, 2.0, 0.5, 7);
+    P.push([box(0.3, 0.12, 0.3, 0, 1.18, 0), 19]); return mergeParts(P); })(),
+  burj: (() => { const P = [];
+    [[0.5, 0.5], [0.4, 0.45], [0.31, 0.4], [0.23, 0.35], [0.16, 0.3], [0.1, 0.25]].reduce((y, [r, h]) => { P.push([new THREE.CylinderGeometry(r * 0.9, r, h, 6).translate(0, y + h / 2, 0), 19]); return y + h; }, 0);
+    P.push([strut(V3(0, 2.25, 0), V3(0, 2.75, 0), 0.05, 0.008), 19]);
+    winGrid(P, 0.7, 0.7, 0.1, 0.9, 6, 2, [0.07, 0.05]); return mergeParts(P); })(),
+  petronas: (() => { const P = [];
+    for (const x of [-0.42, 0.42]) {
+      [[0.3, 0.7], [0.26, 0.5], [0.22, 0.4], [0.17, 0.3], [0.11, 0.2]].reduce((y, [r, h]) => { P.push([new THREE.CylinderGeometry(r * 0.95, r, h, 8).translate(x, y + h / 2, 0), 19]); return y + h; }, 0);
+      P.push([strut(V3(x, 2.1, 0), V3(x, 2.5, 0), 0.03, 0.008), 19]);
+      for (let r = 0; r < 6; r++) for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2, rr = r < 3 ? 0.31 : 0.27; P.push([pane(0.07, 0.06, x + Math.cos(a) * rr, 0.12 + r * 0.17, Math.sin(a) * rr, -a + Math.PI / 2), 3]); }
+    }
+    P.push([box(0.6, 0.06, 0.12, 0, 0.95, 0), 14]); return mergeParts(P); })(),
+  parthenon: (() => { const P = [[box(1.5, 0.08, 0.9, 0, 0.04, 0), 19], [box(1.4, 0.06, 0.8, 0, 0.11, 0), 19], [box(1.36, 0.1, 0.76, 0, 0.66, 0), 19],
+    [ridgeRoof(1.38, 0.78, 0.72, 0.38), 19]];
+    for (let i = 0; i < 8; i++) for (const z of [-0.33, 0.33]) P.push([new THREE.CylinderGeometry(0.045, 0.05, 0.48, 8).translate(-0.6 + i * (1.2 / 7), 0.38, z), 19]);
+    for (const x of [-0.6, 0.6]) for (const z of [-0.11, 0.11]) P.push([new THREE.CylinderGeometry(0.045, 0.05, 0.48, 8).translate(x, 0.38, z), 19]);
+    return mergeParts(P); })(),
+  windmill: (() => { const P = [[new THREE.CylinderGeometry(0.24, 0.36, 0.9, 8).translate(0, 0.45, 0), 13], [new THREE.ConeGeometry(0.3, 0.3, 8).translate(0, 1.05, 0), 14]];
+    for (let i = 0; i < 4; i++) { const g = box(0.08, 0.62, 0.02, 0, 0.33, 0); g.rotateZ(i * Math.PI / 2 + 0.3); g.translate(0, 0.95, 0.3); P.push([g, 19]); }
+    P.push([pane(0.12, 0.2, 0, 0.12, 0.34, 0), 4]); P.push([pane(0.1, 0.12, 0, 0.55, 0.3, 0), 3]); return mergeParts(P); })(),
+  brandenburg: (() => { const P = [[box(1.4, 0.08, 0.4, 0, 0.04, 0), 13], [box(1.44, 0.22, 0.42, 0, 0.83, 0), 13], [box(0.4, 0.14, 0.24, 0, 1.01, 0), 14]];
+    for (let i = 0; i < 6; i++) for (const z of [-0.14, 0.14]) P.push([new THREE.CylinderGeometry(0.045, 0.05, 0.64, 8).translate(-0.6 + i * 0.24, 0.4, z), 13]);
+    return mergeParts(P); })(),
+  redeemer: (() => { const P = [[new THREE.ConeGeometry(0.75, 0.9, 7).translate(0, 0.45, 0), 11], [box(0.2, 0.2, 0.2, 0, 1.0, 0), 19],
+    [new THREE.CylinderGeometry(0.07, 0.12, 0.55, 8).translate(0, 1.38, 0), 19], [box(0.68, 0.07, 0.07, 0, 1.55, 0), 19], [new THREE.SphereGeometry(0.06, 8, 6).translate(0, 1.71, 0), 19]];
+    return mergeParts(P); })(),
+  sagrada: (() => { const P = [[box(1.0, 0.45, 0.6, 0, 0.225, 0), 13]];
+    for (const [x, z, h] of [[-0.36, -0.2, 1.4], [-0.12, -0.2, 1.65], [0.12, -0.2, 1.65], [0.36, -0.2, 1.4], [-0.2, 0.2, 1.2], [0.2, 0.2, 1.2], [0, 0, 2.0]]) {
+      P.push([new THREE.CylinderGeometry(0.06, 0.1, h, 8).translate(x, h / 2, z), 13]);
+      P.push([new THREE.SphereGeometry(0.06, 8, 6).translate(x, h + 0.04, z), 18]);
+    }
+    return mergeParts(P); })()
+});
+// which town gets which landmark, its colours, and its toy scale (in house sizes)
+const LANDMARK = {
+  "Paris": { key: "eiffel", col: [0.5, 0.38, 0.27], acc: [0.6, 0.46, 0.32], s: 1.85 },
+  "Rome": { key: "colosseum", col: [0.85, 0.72, 0.52], acc: [0.75, 0.66, 0.5], s: 2.2 },
+  "London": { key: "bigben", col: [0.82, 0.7, 0.46], acc: [0.22, 0.26, 0.34], s: 1.4, room: 1.6 },
+  "New York": { key: "empire", col: [0.72, 0.7, 0.66], acc: [0.82, 0.8, 0.76], s: 1.42, extra: { key: "liberty", col: [0.42, 0.7, 0.6], acc: [0.6, 0.56, 0.5], s: 1.6, r: 0.013 } },
+  "Sydney": { key: "opera", col: [0.95, 0.94, 0.9], acc: [0.7, 0.55, 0.42], s: 2.2 },
+  "Cairo": { key: "pyramids", col: [0.88, 0.72, 0.48], acc: [0.88, 0.72, 0.48], s: 2.4, r: 0.011, room: 1.4 },
+  "Moscow": { key: "basil", col: [0.72, 0.22, 0.18], acc: [0.9, 0.9, 0.85], s: 1.8 },
+  "Seattle": { key: "needle", col: [0.9, 0.9, 0.9], acc: [0.95, 0.6, 0.2], s: 1.6 },
+  "Toronto": { key: "cntower", col: [0.85, 0.85, 0.85], acc: [0.6, 0.6, 0.62], s: 1.3 },
+  "Tokyo": { key: "tokyotower", col: [0.88, 0.3, 0.16], acc: [0.95, 0.95, 0.92], s: 1.8 },
+  "Dubai": { key: "burj", col: [0.8, 0.82, 0.86], acc: [0.8, 0.82, 0.86], s: 1.25 },
+  "Kuala Lumpur": { key: "petronas", col: [0.8, 0.82, 0.86], acc: [0.7, 0.72, 0.76], s: 1.4 },
+  "Athens": { key: "parthenon", col: [0.92, 0.9, 0.84], acc: [0.92, 0.9, 0.84], s: 2.2 },
+  "Amsterdam": { key: "windmill", col: [0.55, 0.3, 0.2], acc: [0.35, 0.3, 0.3], s: 1.9, r: 0.011 },
+  "Berlin": { key: "brandenburg", col: [0.86, 0.8, 0.66], acc: [0.4, 0.55, 0.45], s: 2.0 },
+  "Rio de Janeiro": { key: "redeemer", col: [0.9, 0.9, 0.88], acc: [0.9, 0.9, 0.88], s: 2.0, r: 0.012 },
+  "Barcelona": { key: "sagrada", col: [0.8, 0.68, 0.5], acc: [0.8, 0.68, 0.5], s: 1.7 }
+};
+// big modern cities: towers in the middle instead of houses
+const SKYLINE = ["New York", "Chicago", "Toronto", "Hong Kong", "Shanghai", "Singapore", "Dubai", "Tokyo", "Seoul", "Kuala Lumpur", "Houston", "Dallas", "Taipei", "Osaka", "Bangkok", "Melbourne", "São Paulo", "Mumbai", "Jakarta", "Manila"];
+const SKY_COLS = [[0.55, 0.62, 0.72], [0.72, 0.68, 0.6], [0.42, 0.5, 0.62], [0.8, 0.78, 0.72], [0.36, 0.42, 0.52], [0.62, 0.7, 0.7]];
+
 const REGION = {
   nordic: ["Helsinki", "Stockholm", "Oslo", "Reykjavík", "Anchorage", "Moscow", "Calgary", "Montreal", "Halifax", "Minneapolis"],
   gabled: ["Amsterdam", "Copenhagen", "Berlin", "Warsaw", "London", "Dublin", "Edinburgh", "Vienna", "Boston"],
@@ -975,7 +1129,14 @@ const villageMat = new THREE.ShaderMaterial({
       else if (vPart < 8.5) { col = vec3(0.2, 0.5, 0.3); glow = bulbs(col, 0.86); }
       else if (vPart < 9.5) col = vec3(0.1, 0.33, 0.25) * (0.8 + 0.35 * vSeed);
       else if (vPart > 10.5 && vPart < 11.5) col = mix(vec3(0.36, 0.36, 0.46), vec3(0.4, 0.34, 0.3), vColR()) * (0.85 + 0.3 * vSeed);
-      else if (vPart > 11.5) col = mix(vec3(0.5, 0.46, 0.44), vec3(0.9, 0.93, 1.0), vSnow);
+      else if (vPart > 11.5 && vPart < 12.5) col = mix(vec3(0.5, 0.46, 0.44), vec3(0.9, 0.93, 1.0), vSnow);
+      else if (vPart > 12.5 && vPart < 13.5) col = vCol;
+      else if (vPart > 13.5 && vPart < 14.5) col = vRoof;
+      else if (vPart > 14.5 && vPart < 15.5) col = vec3(0.1, 0.08, 0.12);
+      else if (vPart > 15.5 && vPart < 16.5) col = vec3(0.2, 0.6, 0.5);
+      else if (vPart > 16.5 && vPart < 17.5) col = vec3(0.25, 0.42, 0.8);
+      else if (vPart > 17.5 && vPart < 18.5) col = vec3(0.92, 0.72, 0.3);
+      else if (vPart > 18.5 && vPart < 19.5) col = vec3(0.93, 0.92, 0.88);
       else col = mix(vec3(0.13, 0.4, 0.3) * (0.8 + 0.35 * vSeed), vec3(0.88, 0.92, 1.0), vSnow);
       // warm lamplight from the lanes on the lower walls, stronger once Christmas arrives
       float low = 1.0 - smoothstep(0.0, 0.9, vLoc.y);
@@ -1111,7 +1272,19 @@ function buildVillages(landAt) {
       const face = centre.clone().addScaledVector(t1, (Math.random() - 0.5) * 0.005).addScaledVector(t2, (Math.random() - 0.5) * 0.005);
       const s = HOUSE_SIZE * (0.8 + Math.random() * 0.45);
       const wall = st.walls[Math.floor(Math.random() * st.walls.length)];
-      if (j === 0) add(st.church, { ...base, m: frame(pos, face, HOUSE_SIZE * 1.25, HOUSE_SIZE * 1.3, HOUSE_SIZE * 1.25), col: st.church === "tower" ? [0.8, 0.76, 0.68] : wall, seed: Math.random() });
+      if (j > 0 && c.landmark && pos.distanceTo(c.landmark) < c.landmarkR) continue;     // leave the landmark room to stand
+      const tall = SKYLINE.includes(c.name) && r < 0.0105 && j > 0;
+      if (j === 0 && LANDMARK[c.name]) {
+        const L = LANDMARK[c.name], ls = HOUSE_SIZE * L.s;
+        const lp = dry(L.r || 0.0072, rot + 1.2) || pos;
+        add(L.key, { ...base, roof: L.acc, m: frame(lp, face, ls, ls, ls), col: L.col, seed: 0.5 });
+        c.landmark = lp.clone(); c.landmarkR = ls * (L.room || 0.95);
+        if (L.extra) { const E = L.extra, ep = dry(E.r, rot + 2.6) || at(E.r * 0.7, rot + 2.6); add(E.key, { ...base, roof: E.acc, m: frame(ep, face, HOUSE_SIZE * E.s, HOUSE_SIZE * E.s, HOUSE_SIZE * E.s), col: E.col, seed: 0.5 }); }
+      } else if (tall) {
+        const key = ["sky1", "sky1", "sky2", "sky3"][Math.floor(Math.random() * 4)];
+        const hgt = Math.min(0.0056, s * (1.4 + (1 - r / 0.0105) * 1.8 + Math.random() * 0.6));
+        add(key, { ...base, roof: [0.3, 0.34, 0.4], m: frame(pos, face, s * 0.8, hgt, s * 0.8), col: SKY_COLS[Math.floor(Math.random() * SKY_COLS.length)], seed: Math.random() });
+      } else if (j === 0) add(st.church, { ...base, m: frame(pos, face, HOUSE_SIZE * 1.25, HOUSE_SIZE * 1.3, HOUSE_SIZE * 1.25), col: st.church === "tower" ? [0.8, 0.76, 0.68] : wall, seed: Math.random() });
       else add(st.houses[Math.floor(Math.random() * st.houses.length)], { ...base, m: frame(pos, face, s * (0.9 + Math.random() * 0.3), s, s), col: wall, seed: Math.random() });
     }
     addGround(c, t1, t2, rot, streets, snow, summer, landAt);
